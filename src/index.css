@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-serif: 'Newsreader', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #060a1c;
+    color: #f2ede2;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.font-serif-editorial {
+  font-family: var(--font-serif);
+  font-optical-sizing: auto;
+}
+
+.font-sans-ui {
+  font-family: var(--font-sans);
+}
+
+.font-mono-tech {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums-ui {
+  font-variant-numeric: tabular-nums;
+}
+
+.glass-panel {
+  background: linear-gradient(
+    145deg,
+    rgba(38, 48, 76, 0.58) 0%,
+    rgba(19, 27, 50, 0.72) 100%
+  );
+  backdrop-filter: blur(28px) saturate(135%);
+  -webkit-backdrop-filter: blur(28px) saturate(135%);
+  border: 1px solid rgba(232, 214, 174, 0.34);
+  box-shadow:
+    0 24px 64px rgba(2, 6, 22, 0.55),
+    inset 0 1px 0 rgba(255, 250, 238, 0.24);
+}
+
+.glass-pill {
+  background: linear-gradient(
+    135deg,
+    rgba(44, 56, 86, 0.54) 0%,
+    rgba(22, 31, 56, 0.66) 100%
+  );
+  backdrop-filter: blur(22px) saturate(130%);
+  -webkit-backdrop-filter: blur(22px) saturate(130%);
+  border: 1px solid rgba(232, 214, 174, 0.32);
+  box-shadow:
+    0 8px 28px rgba(2, 6, 22, 0.42),
+    inset 0 1px 0 rgba(255, 250, 238, 0.22);
+}
+
+/* Refined custom scrollbar */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(232, 214, 174, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(232, 214, 174, 0.52);
+}
