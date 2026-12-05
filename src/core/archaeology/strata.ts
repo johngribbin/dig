@@ -1,4 +1,4 @@
-import type { ArtifactCoords, ProbeMode, SpatialStratum } from '../types';
+import type { SpatialStratum } from '../types';
 
 export const SPATIAL_STRATA: SpatialStratum[] = [
   {
@@ -6,9 +6,6 @@ export const SPATIAL_STRATA: SpatialStratum[] = [
     sectorCode: 'SECTOR I',
     label: 'Antiquity & Classical Mediterranean',
     era: '3000 BCE – 500 CE',
-    zCenter: -18,
-    accentHex: '#e8c987',
-    description: 'Roman chronicles, Attic philosophy, Alexandrian fragments, and epigraphy.',
     keywords: [
       'caesar', 'julius', 'rome', 'roman', 'gaul', 'gallico', 'cicero', 'seneca',
       'marcus', 'aurelius', 'alexandria', 'plato', 'aristotle', 'heraclitus',
@@ -20,9 +17,6 @@ export const SPATIAL_STRATA: SpatialStratum[] = [
     sectorCode: 'SECTOR II',
     label: 'Medieval & Scholastic Folios',
     era: '500 – 1400 CE',
-    zCenter: -62,
-    accentHex: '#a7c8f2',
-    description: 'Historiography, Silk Road travelogues, scholastic summae, and illuminated verse.',
     keywords: [
       'medieval', 'ibn', 'khaldun', 'muqaddimah', 'dante', 'aquinas', 'hildegard',
       'chaucer', 'byzantine', 'baghdad', 'silk road', 'marco polo', 'magna carta',
@@ -34,9 +28,6 @@ export const SPATIAL_STRATA: SpatialStratum[] = [
     sectorCode: 'SECTOR III',
     label: 'Renaissance & Early Modern',
     era: '1400 – 1750',
-    zCenter: -106,
-    accentHex: '#f0d8a8',
-    description: 'Natural philosophy, astronomical treatises, humanism, and early print editions.',
     keywords: [
       'renaissance', 'galileo', 'sidereus', 'machiavelli', 'montaigne', 'spinoza',
       'newton', 'principia', 'kepler', 'copernicus', 'shakespeare', 'bacon', 'descartes',
@@ -48,9 +39,6 @@ export const SPATIAL_STRATA: SpatialStratum[] = [
     sectorCode: 'SECTOR IV',
     label: 'Enlightenment & Industrial Age',
     era: '1750 – 1900',
-    zCenter: -150,
-    accentHex: '#9bd4e8',
-    description: 'Analytical engines, electromagnetic field papers, natural history, and revolutions.',
     keywords: [
       'enlightenment', 'lovelace', 'ada', 'babbage', 'darwin', 'maxwell', 'faraday',
       'shelley', 'kant', 'hume', 'voltaire', 'rousseau', 'franklin', 'jefferson',
@@ -62,9 +50,6 @@ export const SPATIAL_STRATA: SpatialStratum[] = [
     sectorCode: 'SECTOR V',
     label: 'Modern & Contemporary',
     era: '1900 – Present',
-    zCenter: -194,
-    accentHex: '#c6d8ff',
-    description: '20th & 21st century culture, music, literature, information theory, and computing.',
     keywords: [
       'borges', 'babel', 'library', 'shannon', 'turing', 'feynman', 'wiener',
       'cybernetics', 'engelbart', 'bush', 'memex', 'einstein', 'von neumann',
@@ -78,9 +63,6 @@ export const SPATIAL_STRATA: SpatialStratum[] = [
     sectorCode: 'SECTOR VI',
     label: 'Esoterica & Marginalia',
     era: 'Cross-Era Apocrypha',
-    zCenter: -238,
-    accentHex: '#d4b2f0',
-    description: 'Unclassified ciphers, forgotten treatises, lost library catalogs, and marginalia.',
     keywords: [
       'voynich', 'alchemy', 'cipher', 'hermetic', 'esoteric', 'apocrypha', 'arcane',
       'lost', 'forgotten', 'occult', 'codex', 'manuscript', 'paracelsus', 'dee',
@@ -88,10 +70,6 @@ export const SPATIAL_STRATA: SpatialStratum[] = [
     ],
   },
 ];
-
-export function getStratumById(id: string): SpatialStratum {
-  return SPATIAL_STRATA.find((s) => s.id === id) ?? SPATIAL_STRATA[0];
-}
 
 export function resolveStratumForQuery(query: string): SpatialStratum {
   const lower = query.toLowerCase();
@@ -132,33 +110,6 @@ export function resolveStratumForQuery(query: string): SpatialStratum {
   // Default unclassified queries cleanly to Modern & Contemporary (Sector V)
   // rather than randomly hashing them into unrelated historical eras like Esoterica.
   return SPATIAL_STRATA[4];
-}
-
-export function buildArchivalPrefix(query: string, mode: ProbeMode): string {
-  const clean = query.trim();
-  switch (mode) {
-    case 'primary_source':
-      return `The following is a verbatim historical excerpt from ${clean}:\n\n"`;
-    case 'chronicle':
-      return `Historical account of ${clean}:\n\nIn the contemporary chronicles, `;
-    case 'encyclopedia':
-      return `${clean}\n\nHistorical Overview:\n`;
-    case 'bibliography':
-      return `Selected primary treatises, manuscripts, and rare editions concerning ${clean}:\n1. `;
-  }
-}
-
-export function computeArtifactCoords(
-  stratum: SpatialStratum,
-  indexInStratum: number
-): ArtifactCoords {
-  const side: 'left' | 'right' = indexInStratum % 2 === 0 ? 'left' : 'right';
-  const pairIndex = Math.floor(indexInStratum / 2);
-  const zSpread = (pairIndex % 5) * 7.5 - 14;
-  const x = side === 'left' ? -4.35 : 4.35;
-  const y = 1.9 + ((indexInStratum * 1.15) % 2.8);
-  const z = stratum.zCenter + zSpread;
-  return { x, y, z, side };
 }
 
 export function formatFolioCode(stratum: SpatialStratum, seq: number): string {

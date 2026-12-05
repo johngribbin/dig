@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Local-first model archaeology engine with a 3D holographic library interface, logprob verification, offline binders, and local voice synthesis.",
+  "description": "Local-first model archaeology engine with an infinite 3D holographic library, logprob verification, local bookmarks, and offline voice synthesis.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -13,11 +13,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@mlc-ai/web-llm": "^0.2.79",
     "dexie": "^4.0.11",
     "fflate": "^0.8.2",
-    "kokoro-js": "^1.2.1",
-    "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "three": "^0.176.0"

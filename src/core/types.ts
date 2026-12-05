@@ -1,12 +1,6 @@
 export type ConfidenceTier = 'verbatim' | 'reconstruction' | 'speculative';
 
-export type EngineKind = 'demo' | 'llama-server' | 'webllm';
-
-export type ProbeMode =
-  | 'primary_source'
-  | 'chronicle'
-  | 'encyclopedia'
-  | 'bibliography';
+export type EngineKind = 'llama-server';
 
 export interface TokenAlternative {
   token: string;
@@ -36,9 +30,6 @@ export interface SpatialStratum {
   sectorCode: string;
   label: string;
   era: string;
-  zCenter: number;
-  accentHex: string;
-  description: string;
   keywords: string[];
 }
 
@@ -75,9 +66,7 @@ export interface Binder {
   id: string;
   title: string;
   subtitle: string;
-  description: string;
   artifactIds: string[];
-  notes: Record<string, string>;
   createdAt: number;
   updatedAt: number;
 }
@@ -87,7 +76,6 @@ export interface CompletionOptions {
   temperature?: number;
   topP?: number;
   stop?: string[];
-  onToken?: (tok: TokenLogprob) => void;
 }
 
 export interface CompletionResult {

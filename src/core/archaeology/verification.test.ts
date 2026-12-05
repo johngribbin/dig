@@ -4,8 +4,7 @@ import { resolveStratumForQuery } from './strata';
 import { extractBranchThreads } from './wings';
 import { exportBinderToMarkdown } from '../vault/vaultStore';
 import { splitIntoSentences } from '../voice/voiceEngine';
-import { createSeedArtifacts } from '../inference/demoArchive';
-import type { Binder, TokenLogprob } from '../types';
+import type { Artifact, Binder, TokenLogprob } from '../types';
 
 function makeUniformTokens(text: string, prob: number): TokenLogprob[] {
   const words = text.match(/\S+\s*/g) ?? [text];
@@ -66,24 +65,41 @@ describe('SpatialStratumMapper', () => {
 });
 
 describe('Vault Markdown Export & Sentence Segmentation', () => {
-  it('exports a binder with artifact provenance and archivist notes', () => {
-    const seeds = createSeedArtifacts();
-    const caesar = seeds[0];
+  it('exports a binder with artifact metadata and passage text', () => {
+    const passage =
+      'Gallia est omnis divisa in partes tres, quarum unam incolunt Belgae.';
+    const tokens = makeUniformTokens(passage, 0.91);
+    const sample: Artifact = {
+      id: 'art-caesar-1',
+      folioCode: 'I-0001',
+      title: 'Commentarii de Bello Gallico',
+      era: '18m · Overview',
+      stratumId: 'antiquity',
+      sectorCode: 'DEPTH 18m',
+      promptPrefix: 'Concise English encyclopedia article on Julius Caesar.',
+      excavatedText: passage,
+      tokens,
+      metrics: verifyExcavation(passage, tokens),
+      modelName: 'Qwen4-35B-A3B-Q4_K_M',
+      engineKind: 'llama-server',
+      coords: { x: -2.75, y: 2.35, z: -18, side: 'left' },
+      tags: ['caesar'],
+      createdAt: Date.now(),
+    };
     const binder: Binder = {
       id: 'b1',
-      title: 'Curriculum of Julius Caesar',
-      subtitle: 'Primary Sources',
-      description: 'Offline syllabus',
-      artifactIds: [caesar.id],
-      notes: { [caesar.id]: 'Key opening passage.' },
+      title: 'Bookmarks',
+      subtitle: 'Saved Folios',
+      artifactIds: [sample.id],
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
 
-    const md = exportBinderToMarkdown(binder, seeds);
-    expect(md).toContain('# Curriculum of Julius Caesar');
-    expect(md).toContain(caesar.title);
-    expect(md).toContain('Key opening passage.');
+    const md = exportBinderToMarkdown(binder, [sample]);
+    expect(md).toContain('# Bookmarks');
+    expect(md).toContain(sample.title);
+    expect(md).toContain(passage);
+    expect(md).toContain('Qwen4-35B-A3B-Q4_K_M');
   });
 
   it('splits multi-sentence passages cleanly for offline TTS', () => {

@@ -11,15 +11,9 @@ import {
   SearchReticleIcon,
   SettingsHairlineIcon,
 } from './components/Icons';
-import type {
-  Artifact,
-  Binder,
-  InferenceEngine,
-  ProbeMode,
-} from './core/types';
+import type { Artifact, Binder, InferenceEngine } from './core/types';
 import {
   SPATIAL_STRATA,
-  buildArchivalPrefix,
   formatFolioCode,
   resolveStratumForQuery,
 } from './core/archaeology/strata';
@@ -281,30 +275,22 @@ export function App() {
     }
   };
 
-  const runSingleExcavation = async (
-    subject: string,
-    mode: ProbeMode,
-    customPrefix?: string,
-    forcedStratumId?: string
-  ) => {
-    const cleanSubject = subject.trim();
-    if (!cleanSubject || isExcavating) return;
+  const handleDigDeeper = async (art: Artifact) => {
+    if (isExcavating) return;
 
     setExcavationError(null);
     setIsExcavating(true);
-    setExcavationProgress(`Probing weights: ${cleanSubject}…`);
+    setExcavationProgress(`Digging deeper into ${art.title}…`);
 
-    const stratum = forcedStratumId
-      ? SPATIAL_STRATA.find((s) => s.id === forcedStratumId) ??
-        resolveStratumForQuery(cleanSubject)
-      : resolveStratumForQuery(cleanSubject);
-
+    const stratum =
+      SPATIAL_STRATA.find((s) => s.id === art.stratumId) ??
+      resolveStratumForQuery(art.title);
     const probeZ = Math.round(cameraZRef.current - 14);
     setTargetZ(probeZ);
 
     try {
       const adapter = getActiveAdapter();
-      const prefix = customPrefix ?? buildArchivalPrefix(cleanSubject, mode);
+      const prefix = `${art.promptPrefix}${art.excavatedText}\n`;
       const result = await adapter.completeWithLogprobs(prefix, {
         maxTokens: 145,
         temperature: 0.35,
@@ -317,10 +303,8 @@ export function App() {
       const newArtifact: Artifact = {
         id: `art-${crypto.randomUUID().slice(0, 8)}`,
         folioCode: formatFolioCode(stratum, 500 + artifactsRef.current.length),
-        title: customPrefix
-          ? `${cleanSubject} (Continued)`
-          : cleanSubject.charAt(0).toUpperCase() + cleanSubject.slice(1),
-        era: `${Math.max(0, Math.round(-probeZ))}m · Live Excavation`,
+        title: `${art.title} (Continued)`,
+        era: `${Math.max(0, Math.round(-probeZ))}m · Continued`,
         stratumId: stratum.id,
         sectorCode: `DEPTH ${Math.max(0, Math.round(-probeZ))}m`,
         promptPrefix: prefix,
@@ -335,12 +319,9 @@ export function App() {
           z: probeZ,
           side,
         },
-        tags: cleanSubject
-          .toLowerCase()
-          .split(/\s+/)
-          .filter((w) => w.length > 2),
+        tags: art.tags,
         createdAt: Date.now(),
-        branchThreads: extractBranchThreads(result.text, cleanSubject),
+        branchThreads: extractBranchThreads(result.text, art.title),
       };
 
       await saveArtifact(newArtifact);
@@ -351,7 +332,7 @@ export function App() {
       setExcavationError(
         err instanceof Error
           ? err.message
-          : 'Excavation failed — check engine connection.'
+          : 'Dig failed — check local model connection.'
       );
     } finally {
       setIsExcavating(false);
@@ -370,7 +351,7 @@ export function App() {
     void excavateWing(thread);
   };
 
-  const handleWander = async (forcedAnchorZ?: number) => {
+  const handleWander = async () => {
     if (isExcavating) return;
     setExcavationError(null);
     setExcavationProgress('Pulling an undiscovered volume from the weights…');
@@ -381,17 +362,7 @@ export function App() {
     }
     const topic = await pickSerendipityTopic(getActiveAdapter(), seen);
     setQuery(topic);
-    await excavateWing(topic, forcedAnchorZ);
-  };
-
-  const handleDigDeeper = (art: Artifact) => {
-    const continuationPrefix = `${art.promptPrefix}${art.excavatedText}\n`;
-    void runSingleExcavation(
-      art.title,
-      'primary_source',
-      continuationPrefix,
-      art.stratumId
-    );
+    await excavateWing(topic);
   };
 
   const bookmarkBinder = binders[0] ?? null;
@@ -503,15 +474,11 @@ export function App() {
   return (
     <div className="relative h-screen w-screen overflow-hidden select-none">
       {/* 3D Infinite Holographic Classical Library Corridor */}
-      {/* Walls belong purely to the endless stream of unique discoverable volumes — zero stale clicks from earlier sessions */}
       <HolographicCorridor
-        artifacts={[]}
-        selectedArtifactId={selectedArtifactId}
         activeModelId={activeModelId}
         catalogVersion={catalogVersion}
         targetZ={targetZ}
         isExcavating={isExcavating}
-        onSelectArtifact={handleSelectArtifact}
         onOpenCatalogEntry={handleOpenCatalogEntry}
         onNeedMoreTitles={handleNeedMoreTitles}
         onCameraZChange={(z) => {
@@ -613,7 +580,7 @@ export function App() {
           previousTopic={previousTrailStop?.topic ?? null}
           onGoBack={handleGoBack}
           onClose={() => setSelectedArtifactId(null)}
-          onDigDeeper={handleDigDeeper}
+          onDigDeeper={(art) => void handleDigDeeper(art)}
           onFollowThread={handleFollowThread}
           onSelectSibling={handleSelectArtifact}
           onToggleBookmark={(art) => void handleToggleBookmark(art)}
@@ -630,8 +597,6 @@ export function App() {
         onPrev={() => voiceEngine.skipTo(voiceState.currentIndex - 1)}
         onNext={() => voiceEngine.skipTo(voiceState.currentIndex + 1)}
         onSetSpeed={(s) => voiceEngine.setSpeed(s)}
-        onSetBackend={(b) => voiceEngine.setBackend(b)}
-        onSetVoiceId={(v) => voiceEngine.setVoiceId(v)}
       />
 
       {/* Unified Settings Panel (Model dropdown + Bookmarks list) */}

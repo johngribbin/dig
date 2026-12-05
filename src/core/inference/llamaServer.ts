@@ -44,14 +44,6 @@ export class LlamaServerAdapter implements InferenceEngine {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
   }
 
-  setBaseUrl(url: string) {
-    this.baseUrl = url.replace(/\/+$/, '');
-  }
-
-  getBaseUrl(): string {
-    return this.baseUrl;
-  }
-
   async checkStatus(): Promise<EngineStatus> {
     try {
       const controller = new AbortController();
@@ -170,14 +162,12 @@ export class LlamaServerAdapter implements InferenceEngine {
         logprob = Math.log(prob);
       }
 
-      const tokenEntry: TokenLogprob = {
+      tokens.push({
         token: tokStr,
         logprob,
         prob,
         topAlternatives,
-      };
-      tokens.push(tokenEntry);
-      options?.onToken?.(tokenEntry);
+      });
     }
 
     const rawText =

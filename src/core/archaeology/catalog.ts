@@ -147,7 +147,7 @@ export class InfiniteCatalog {
     adapter: InferenceEngine
   ): Promise<boolean> {
     const bucket = this.getBucket(modelId);
-    if (bucket.seededFromWeights || bucket.isGenerating || adapter.kind === 'demo') {
+    if (bucket.seededFromWeights || bucket.isGenerating) {
       return false;
     }
     const items = await this.fetchBatchFromWeights(bucket, adapter, 18);
@@ -169,7 +169,7 @@ export class InfiniteCatalog {
     adapter: InferenceEngine
   ): Promise<boolean> {
     const bucket = this.getBucket(modelId);
-    if (bucket.isGenerating || adapter.kind === 'demo') return false;
+    if (bucket.isGenerating) return false;
     const items = await this.fetchBatchFromWeights(bucket, adapter, 12);
     if (items.length > 0) {
       bucket.entries.push(...items);

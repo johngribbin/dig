@@ -228,10 +228,6 @@ export async function pickSerendipityTopic(
     return pool[Math.floor(Math.random() * pool.length)];
   };
 
-  if (adapter.kind === 'demo') {
-    return pickFallback();
-  }
-
   const domain =
     CURATOR_DOMAINS[Math.floor(Math.random() * CURATOR_DOMAINS.length)];
   const avoidList = Array.from(seenTopics).slice(-6).join(', ');

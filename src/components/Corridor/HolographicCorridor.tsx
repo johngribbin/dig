@@ -6,48 +6,20 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import type { Artifact, ConfidenceTier } from '../../core/types';
 import {
   infiniteCatalog,
   type CatalogEntry,
 } from '../../core/archaeology/catalog';
 
 interface HolographicCorridorProps {
-  artifacts: Artifact[];
-  selectedArtifactId: string | null;
   activeModelId: string;
   catalogVersion: number;
   targetZ: number;
   isExcavating: boolean;
-  onSelectArtifact: (artifact: Artifact) => void;
   onOpenCatalogEntry?: (entry: CatalogEntry, worldZ: number) => void;
   onNeedMoreTitles?: () => void;
   onCameraZChange?: (z: number) => void;
 }
-
-const TIER_STYLES: Record<
-  ConfidenceTier,
-  { border: string; tint: string; tintEnd: string; glowHex: number }
-> = {
-  verbatim: {
-    border: '#fff0c4',
-    tint: 'rgba(255, 234, 178, 0.34)',
-    tintEnd: 'rgba(225, 190, 118, 0.10)',
-    glowHex: 0xffe4a0,
-  },
-  reconstruction: {
-    border: '#cce8ff',
-    tint: 'rgba(170, 218, 255, 0.32)',
-    tintEnd: 'rgba(108, 165, 235, 0.09)',
-    glowHex: 0xaad8ff,
-  },
-  speculative: {
-    border: '#e5ccff',
-    tint: 'rgba(210, 174, 255, 0.30)',
-    tintEnd: 'rgba(148, 108, 224, 0.09)',
-    glowHex: 0xd4b0ff,
-  },
-};
 
 /** Subtle procedural frosted-glass micro-grain roughness map */
 function createFrostedGrainTexture(): THREE.CanvasTexture {
@@ -90,112 +62,6 @@ function createPinpointStarTexture(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/**
- * Generates a delicate, luminous holographic manuscript texture designed
- * to catch selective UnrealBloomPass glow on its glowing border & script lines.
- */
-function createHolographicPageTexture(artifact: Artifact): THREE.CanvasTexture {
-  const w = 384;
-  const h = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  const style = TIER_STYLES[artifact.metrics.tier];
-
-  // Translucent luminous sheet fill
-  const bg = ctx.createLinearGradient(0, 0, w, h);
-  bg.addColorStop(0, style.tint);
-  bg.addColorStop(0.55, style.tintEnd);
-  bg.addColorStop(1, style.tint);
-  ctx.fillStyle = bg;
-  ctx.fillRect(8, 8, w - 16, h - 16);
-
-  // Bright luminous perimeter (triggers gentle bloom)
-  ctx.shadowColor = style.border;
-  ctx.shadowBlur = 14;
-  ctx.strokeStyle = style.border;
-  ctx.lineWidth = 2.6;
-  ctx.strokeRect(10, 10, w - 20, h - 20);
-  ctx.shadowBlur = 0;
-
-  // Delicate inner hairline
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(20, 20, w - 40, h - 40);
-
-  // Header metadata
-  ctx.fillStyle = style.border;
-  ctx.font = '500 12px "Plus Jakarta Sans", -apple-system, sans-serif';
-  ctx.fillText(`FOLIO ${artifact.folioCode}`, 34, 50);
-  ctx.textAlign = 'right';
-  ctx.fillText(`${artifact.metrics.compositeScore.toFixed(1)}%`, w - 34, 50);
-  ctx.textAlign = 'left';
-
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
-  ctx.fillRect(34, 62, w - 68, 1);
-
-  // Title
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '500 21px "Newsreader", Georgia, serif';
-  const titleWords = artifact.title.split(' ');
-  let line = '';
-  let y = 96;
-  for (const word of titleWords) {
-    const test = line ? `${line} ${word}` : word;
-    if (ctx.measureText(test).width > w - 68 && line) {
-      ctx.fillText(line, 34, y);
-      line = word;
-      y += 26;
-      if (y > 148) break;
-    } else {
-      line = test;
-    }
-  }
-  if (line && y <= 148) {
-    ctx.fillText(line, 34, y);
-    y += 32;
-  }
-
-  // Crisp glowing calligraphic body text
-  ctx.fillStyle = 'rgba(255, 253, 248, 0.94)';
-  ctx.font = '400 15px "Newsreader", Georgia, serif';
-  const bodyWords = artifact.excavatedText.split(/\s+/);
-  let bodyLine = '';
-  for (const word of bodyWords) {
-    const test = bodyLine ? `${bodyLine} ${word}` : word;
-    if (ctx.measureText(test).width > w - 68) {
-      ctx.fillText(bodyLine, 34, y);
-      bodyLine = word;
-      y += 22;
-      if (y > 426) break;
-    } else {
-      bodyLine = test;
-    }
-  }
-  if (bodyLine && y <= 426) {
-    ctx.fillText(bodyLine, 34, y);
-  }
-
-  // Fine bottom probability waveform
-  const barY = 466;
-  ctx.fillStyle = style.border;
-  const barCount = 48;
-  const step = Math.max(1, Math.floor(artifact.tokens.length / barCount));
-  for (let i = 0; i < barCount; i++) {
-    const tok = artifact.tokens[i * step];
-    const bh = tok ? Math.max(3, tok.prob * 22) : 5;
-    ctx.globalAlpha = tok ? 0.35 + tok.prob * 0.65 : 0.3;
-    ctx.fillRect(34 + i * 6.5, barY - bh / 2, 2.5, bh);
-  }
-  ctx.globalAlpha = 1;
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
   return tex;
 }
 
@@ -388,13 +254,10 @@ function drawCatalogFolioCanvas(
 }
 
 export function HolographicCorridor({
-  artifacts,
-  selectedArtifactId,
   activeModelId,
   catalogVersion,
   targetZ,
   isExcavating,
-  onSelectArtifact,
   onOpenCatalogEntry,
   onNeedMoreTitles,
   onCameraZChange,
@@ -403,37 +266,16 @@ export function HolographicCorridor({
   const [hoveredTitle, setHoveredTitle] = useState<string | null>(null);
 
   const targetZRef = useRef(targetZ);
-  const selectedIdRef = useRef(selectedArtifactId);
   const activeModelIdRef = useRef(activeModelId);
   const repaintCatalogRef = useRef<(() => void) | null>(null);
   const isExcavatingRef = useRef(isExcavating);
-  const onSelectRef = useRef(onSelectArtifact);
   const onOpenCatalogRef = useRef(onOpenCatalogEntry);
   const onNeedMoreRef = useRef(onNeedMoreTitles);
   const onCameraZRef = useRef(onCameraZChange);
-  const artifactsRef = useRef(artifacts);
-
-  const folioGroupRef = useRef<THREE.Group | null>(null);
-  const folioMeshesRef = useRef<
-    Map<
-      string,
-      {
-        group: THREE.Group;
-        mesh: THREE.Mesh;
-        baseY: number;
-        baseRotY: number;
-        phase: number;
-      }
-    >
-  >(new Map());
 
   useEffect(() => {
     targetZRef.current = targetZ;
   }, [targetZ]);
-
-  useEffect(() => {
-    selectedIdRef.current = selectedArtifactId;
-  }, [selectedArtifactId]);
 
   useEffect(() => {
     activeModelIdRef.current = activeModelId;
@@ -445,11 +287,10 @@ export function HolographicCorridor({
   }, [isExcavating]);
 
   useEffect(() => {
-    onSelectRef.current = onSelectArtifact;
     onOpenCatalogRef.current = onOpenCatalogEntry;
     onNeedMoreRef.current = onNeedMoreTitles;
     onCameraZRef.current = onCameraZChange;
-  }, [onSelectArtifact, onOpenCatalogEntry, onNeedMoreTitles, onCameraZChange]);
+  }, [onOpenCatalogEntry, onNeedMoreTitles, onCameraZChange]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -1030,17 +871,13 @@ export function HolographicCorridor({
     const stars = new THREE.Points(starGeo, starMat);
     scene.add(stars);
 
-    // Group holding curved glowing holographic manuscript pages
-    const folioGroup = new THREE.Group();
-    scene.add(folioGroup);
-    folioGroupRef.current = folioGroup;
-
     // Input, Vertical Elevation Flight & Raycasting
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2(-99, -99);
+    const tmpScale = new THREE.Vector3();
     const mouseParallax = { x: 0, y: 0 };
     const keysPressed = new Set<string>();
-    let hoveredId: string | null = null;
+    let hoveredSlot: number | null = null;
     let targetY = 2.45;
     let isDragging = false;
     let dragMoved = false;
@@ -1070,7 +907,7 @@ export function HolographicCorridor({
     const handlePointerUp = () => {
       if (!isDragging) return;
       isDragging = false;
-      renderer.domElement.style.cursor = hoveredId ? 'pointer' : 'grab';
+      renderer.domElement.style.cursor = hoveredSlot !== null ? 'pointer' : 'grab';
     };
 
     const handlePointerMove = (e: PointerEvent) => {
@@ -1094,38 +931,24 @@ export function HolographicCorridor({
 
     const handleClick = (e: MouseEvent) => {
       if (e.target !== renderer.domElement || dragMoved) return;
+      if (isExcavatingRef.current || !onOpenCatalogRef.current) return;
+
       raycaster.setFromCamera(pointer, camera);
-
-      // 1. Check active session excavated folios first
-      const meshes = Array.from(folioMeshesRef.current.values()).map((v) => v.mesh);
-      const hits = raycaster.intersectObjects(meshes, false);
-      if (hits.length > 0) {
-        const hitId = hits[0].object.userData.artifactId as string | undefined;
-        const found = artifactsRef.current.find((a) => a.id === hitId);
-        if (found) {
-          onSelectRef.current(found);
-          return;
-        }
-      }
-
-      // 2. Check the infinite multi-story stream of unique titled catalog folios!
-      if (!isExcavatingRef.current && onOpenCatalogRef.current) {
-        const streamHits = raycaster.intersectObjects(
-          streamPool.map((s) => s.mesh),
-          false
-        );
-        if (streamHits.length > 0 && streamHits[0].distance < 95) {
-          const item = streamHits[0].object.userData.streamItem as
-            | StreamSlotItem
-            | undefined;
-          if (item) {
-            // Smoothly float vertically up/down to the clicked volume's story!
-            targetY = THREE.MathUtils.clamp(item.baseY, 2.0, 11.4);
-            onOpenCatalogRef.current(
-              item.entry,
-              Math.round(item.group.position.z)
-            );
-          }
+      const streamHits = raycaster.intersectObjects(
+        streamPool.map((s) => s.mesh),
+        false
+      );
+      if (streamHits.length > 0 && streamHits[0].distance < 95) {
+        const item = streamHits[0].object.userData.streamItem as
+          | StreamSlotItem
+          | undefined;
+        if (item) {
+          // Smoothly float vertically up/down to the clicked volume's story
+          targetY = THREE.MathUtils.clamp(item.baseY, 2.0, 11.4);
+          onOpenCatalogRef.current(
+            item.entry,
+            Math.round(item.group.position.z)
+          );
         }
       }
     };
@@ -1268,74 +1091,36 @@ export function HolographicCorridor({
       }
 
       raycaster.setFromCamera(pointer, camera);
-      const folioEntries = Array.from(folioMeshesRef.current.entries());
-      const hits = raycaster.intersectObjects(
-        folioEntries.map(([, v]) => v.mesh),
+      const streamHits = raycaster.intersectObjects(
+        streamPool.map((s) => s.mesh),
         false
       );
-      const nextHovered =
-        hits.length > 0 ? (hits[0].object.userData.artifactId as string) : null;
-
-      let hoveredStreamSlot: number | null = null;
-      if (nextHovered) {
-        if (nextHovered !== hoveredId) {
-          hoveredId = nextHovered;
-          renderer.domElement.style.cursor = 'pointer';
-          const art = artifactsRef.current.find((a) => a.id === hoveredId);
-          setHoveredTitle(art ? `${art.folioCode} · ${art.title}` : null);
-        }
-      } else {
-        const streamHits = raycaster.intersectObjects(
-          streamPool.map((s) => s.mesh),
-          false
+      const hitItem =
+        streamHits.length > 0 && streamHits[0].distance < 75
+          ? (streamHits[0].object.userData.streamItem as StreamSlotItem)
+          : null;
+      const nextSlot = hitItem ? hitItem.slotIndex : null;
+      if (nextSlot !== hoveredSlot) {
+        hoveredSlot = nextSlot;
+        renderer.domElement.style.cursor = hitItem ? 'pointer' : 'grab';
+        setHoveredTitle(
+          hitItem ? `${hitItem.entry.title} · ${hitItem.entry.domain}` : null
         );
-        const hitItem =
-          streamHits.length > 0 && streamHits[0].distance < 75
-            ? (streamHits[0].object.userData.streamItem as StreamSlotItem)
-            : null;
-        hoveredStreamSlot = hitItem ? hitItem.slotIndex : null;
-        const marker = hitItem ? `stream:${hitItem.slotIndex}` : null;
-        if (marker !== hoveredId) {
-          hoveredId = marker;
-          renderer.domElement.style.cursor = hitItem ? 'pointer' : 'grab';
-          setHoveredTitle(
-            hitItem ? `${hitItem.entry.title} · ${hitItem.entry.domain}` : null
-          );
-        }
       }
 
       // Levitate & highlight infinite stream folios
       for (const item of streamPool) {
-        const isHover = item.slotIndex === hoveredStreamSlot;
+        const isHover = item.slotIndex === hoveredSlot;
         item.group.position.y =
           item.baseY + Math.sin(t * 0.95 + item.phase) * 0.08;
         item.group.rotation.y =
           item.baseRotY + Math.sin(t * 0.5 + item.phase) * 0.035;
         const s = isHover ? 1.12 : 1.0;
-        item.group.scale.lerp(new THREE.Vector3(s, s, s), 0.12);
+        tmpScale.set(s, s, s);
+        item.group.scale.lerp(tmpScale, 0.12);
         const mat = item.mesh.material as THREE.MeshBasicMaterial;
         const targetOp = isHover ? 0.98 : 0.84;
         mat.opacity += (targetOp - mat.opacity) * 0.14;
-      }
-
-      for (const [id, entry] of folioEntries) {
-        const isSelected = id === selectedIdRef.current;
-        const isHover = id === hoveredId;
-
-        entry.group.position.y =
-          entry.baseY + Math.sin(t * 1.05 + entry.phase) * 0.09;
-        entry.group.rotation.y =
-          entry.baseRotY + Math.sin(t * 0.6 + entry.phase) * 0.04;
-
-        const targetScale = isSelected ? 1.15 : isHover ? 1.08 : 1.0;
-        entry.group.scale.lerp(
-          new THREE.Vector3(targetScale, targetScale, targetScale),
-          0.1
-        );
-
-        const mat = entry.mesh.material as THREE.MeshBasicMaterial;
-        const targetOpacity = isSelected ? 0.98 : isHover ? 0.95 : 0.88;
-        mat.opacity += (targetOpacity - mat.opacity) * 0.12;
       }
 
       composer.render();
@@ -1371,77 +1156,6 @@ export function HolographicCorridor({
       }
     };
   }, []);
-
-  // Sync curved glowing holographic manuscript pages
-  useEffect(() => {
-    artifactsRef.current = artifacts;
-    const folioGroup = folioGroupRef.current;
-    if (!folioGroup) return;
-
-    const currentIds = new Set(artifacts.map((a) => a.id));
-
-    for (const [id, entry] of folioMeshesRef.current.entries()) {
-      if (!currentIds.has(id)) {
-        folioGroup.remove(entry.group);
-        entry.mesh.geometry.dispose();
-        const mat = entry.mesh.material as THREE.MeshBasicMaterial;
-        mat.map?.dispose();
-        mat.dispose();
-        folioMeshesRef.current.delete(id);
-      }
-    }
-
-    artifacts.forEach((art, idx) => {
-      if (folioMeshesRef.current.has(art.id)) return;
-
-      const group = new THREE.Group();
-      const xPos = art.coords.side === 'left' ? -2.75 : 2.75;
-      const baseRotY = art.coords.side === 'left' ? 0.62 : -0.62;
-      const baseY = 2.0 + ((idx * 0.85) % 2.2);
-
-      group.position.set(xPos, baseY, art.coords.z);
-      group.rotation.y = baseRotY;
-
-      const tex = createHolographicPageTexture(art);
-      const geo = createCurvedPageGeometry(1.26, 1.68);
-      // toneMapped: false pushes bright edges past bloom threshold for real holographic aura!
-      const mat = new THREE.MeshBasicMaterial({
-        map: tex,
-        transparent: true,
-        opacity: 0.9,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        toneMapped: false,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.userData.artifactId = art.id;
-      group.add(mesh);
-
-      // Soft additive light-bloom halo behind the curved page
-      const style = TIER_STYLES[art.metrics.tier];
-      const haloGeo = createCurvedPageGeometry(1.56, 2.04);
-      const haloMat = new THREE.MeshBasicMaterial({
-        color: style.glowHex,
-        transparent: true,
-        opacity: 0.14,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      const halo = new THREE.Mesh(haloGeo, haloMat);
-      halo.position.z = -0.04;
-      group.add(halo);
-
-      folioGroup.add(group);
-      folioMeshesRef.current.set(art.id, {
-        group,
-        mesh,
-        baseY,
-        baseRotY,
-        phase: idx * 1.15,
-      });
-    });
-  }, [artifacts]);
 
   return (
     <div className="fixed inset-0 z-0">
