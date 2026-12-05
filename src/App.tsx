@@ -30,6 +30,14 @@ import {
 import { verifyExcavation } from './core/archaeology/verification';
 import { LlamaServerAdapter } from './core/inference/llamaServer';
 import {
+  decodeSnapshotTokens,
+  findSnapshotTopic,
+  loadArchiveSnapshot,
+  pickRandomSnapshotTopic,
+  pickSnapshotBranchThreads,
+  type ArchiveSnapshot,
+} from './core/inference/snapshotArchive';
+import {
   addArtifactToBinder,
   createBinder,
   initializeVault,
@@ -74,19 +82,34 @@ export function App() {
     []
   );
 
-  const [activeModelId, setActiveModelId] = useState<string>('qwen4');
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1');
+
+  const [activeModelId, setActiveModelId] = useState<string>(
+    isLocalHost ? 'qwen4' : 'showcase'
+  );
   const [catalogVersion, setCatalogVersion] = useState<number>(0);
+  const snapshotRef = useRef<ArchiveSnapshot | null>(null);
+  const [snapshotTopicCount, setSnapshotTopicCount] = useState<number>(0);
   const [models, setModels] = useState<LocalModelOption[]>([
     {
       id: 'qwen4',
-      label: 'Qwen4-35B-A3B (32.9 GB)',
+      label: 'Qwen4-35B-A3B (Local :8080)',
       url: 'http://127.0.0.1:8080',
       ready: false,
     },
     {
       id: 'lfm3',
-      label: 'LiquidAI LFM3-1.7B (1.0 GB)',
+      label: 'LiquidAI LFM3-1.7B (Local :8081)',
       url: 'http://127.0.0.1:8081',
+      ready: false,
+    },
+    {
+      id: 'showcase',
+      label: 'Qwen4-35B-A3B (Web Showcase)',
+      url: './archive-snapshot.json',
       ready: false,
     },
   ]);
@@ -98,28 +121,64 @@ export function App() {
   const artifactsRef = useRef(artifacts);
   artifactsRef.current = artifacts;
 
-  const refreshStatuses = useCallback(async () => {
-    const [q, l] = await Promise.all([
-      qwen4Adapter.checkStatus(),
-      lfm3Adapter.checkStatus(),
-    ]);
-    setModels([
-      {
-        id: 'qwen4',
-        label: 'Qwen4-35B-A3B (32.9 GB)',
-        url: 'http://127.0.0.1:8080',
-        ready: q.ready,
-        modelName: q.modelName,
-      },
-      {
-        id: 'lfm3',
-        label: 'LiquidAI LFM3-1.7B (1.0 GB)',
-        url: 'http://127.0.0.1:8081',
-        ready: l.ready,
-        modelName: l.modelName,
-      },
-    ]);
-  }, [qwen4Adapter, lfm3Adapter]);
+  const refreshStatuses = useCallback(
+    async (allowAutoSelect = false) => {
+      const [q, l, snap] = await Promise.all([
+        qwen4Adapter.checkStatus(),
+        lfm3Adapter.checkStatus(),
+        loadArchiveSnapshot(),
+      ]);
+
+      if (snap) {
+        snapshotRef.current = snap;
+        setSnapshotTopicCount(snap.topics.length);
+        infiniteCatalog.setStaticCatalog(
+          'showcase',
+          snap.topics.map((t) => ({
+            title: t.title,
+            domain: t.domain,
+            accent: t.accent,
+          }))
+        );
+        setCatalogVersion((v) => v + 1);
+      }
+
+      setModels([
+        {
+          id: 'qwen4',
+          label: 'Qwen4-35B-A3B (Local :8080)',
+          url: 'http://127.0.0.1:8080',
+          ready: q.ready,
+          modelName: q.modelName,
+        },
+        {
+          id: 'lfm3',
+          label: 'LiquidAI LFM3-1.7B (Local :8081)',
+          url: 'http://127.0.0.1:8081',
+          ready: l.ready,
+          modelName: l.modelName,
+        },
+        {
+          id: 'showcase',
+          label: 'Qwen4-35B-A3B (Web Showcase)',
+          url: './archive-snapshot.json',
+          ready: Boolean(snap),
+          modelName: snap?.modelName ?? 'Qwen4-35B-A3B-Q4_K_M',
+        },
+      ]);
+
+      if (allowAutoSelect) {
+        if (isLocalHost && q.ready) {
+          setActiveModelId('qwen4');
+        } else if (isLocalHost && l.ready) {
+          setActiveModelId('lfm3');
+        } else if (snap) {
+          setActiveModelId('showcase');
+        }
+      }
+    },
+    [isLocalHost, qwen4Adapter, lfm3Adapter]
+  );
 
   useEffect(() => {
     void initializeVault().then(({ artifacts: a, binders: b }) => {
@@ -135,7 +194,7 @@ export function App() {
       setArtifacts(enriched);
       setBinders(b);
     });
-    void refreshStatuses();
+    void refreshStatuses(true);
     return voiceEngine.subscribe(setVoiceState);
   }, [refreshStatuses]);
 
@@ -169,26 +228,94 @@ export function App() {
     const cleanTopic = rawTopic.trim();
     if (!cleanTopic || isExcavating) return;
 
-    const displayTopic =
-      cleanTopic.charAt(0).toUpperCase() + cleanTopic.slice(1);
-    setExcavationError(null);
-    setIsExcavating(true);
-    setExcavationProgress(`Digging into ${displayTopic} (0/4)…`);
-
     const wingId = `wing-${crypto.randomUUID().slice(0, 8)}`;
-    // Glide right to the clicked shelf, or 24m deeper into fresh stacks
     const wingAnchorZ =
       typeof forcedAnchorZ === 'number'
         ? Math.round(forcedAnchorZ)
         : Math.round(Math.min(cameraZRef.current, targetZ) - 24);
     setTargetZ(wingAnchorZ);
+    setExcavationError(null);
+
+    // Static Web Showcase mode: serve pre-excavated real Qwen4-35B-A3B snapshot entries
+    if (activeModelId === 'showcase') {
+      const snapshot = snapshotRef.current ?? (await loadArchiveSnapshot());
+      if (!snapshot) {
+        setExcavationError('Showcase snapshot could not be loaded.');
+        return;
+      }
+      snapshotRef.current = snapshot;
+      const { topic: matched, exact } = findSnapshotTopic(snapshot, cleanTopic);
+      const stratum = resolveStratumForQuery(matched.title);
+
+      const newArts: Artifact[] = WING_LENSES.map((lens, idx) => {
+        const lensData = matched.lenses[lens.id];
+        const tokens = decodeSnapshotTokens(lensData.p);
+        const metrics = verifyExcavation(lensData.t, tokens);
+        const coords = computeWingFolioCoords(wingAnchorZ, lens);
+        const threads = pickSnapshotBranchThreads(matched, lensData.t, snapshot);
+
+        return {
+          id: `art-${crypto.randomUUID().slice(0, 8)}`,
+          folioCode: formatFolioCode(
+            stratum,
+            600 + artifactsRef.current.length + idx
+          ),
+          title: `${matched.title} — ${lens.titleSuffix}`,
+          era: `${Math.max(0, Math.round(-coords.z))}m · ${lens.label}`,
+          stratumId: stratum.id,
+          sectorCode: `DEPTH ${Math.max(0, Math.round(-coords.z))}m`,
+          promptPrefix: lens.buildPrompt(matched.title),
+          excavatedText: lensData.t,
+          tokens,
+          metrics,
+          modelName: snapshot.modelName,
+          engineKind: 'snapshot',
+          coords,
+          tags: matched.title
+            .toLowerCase()
+            .split(/\s+/)
+            .filter((w) => w.length > 2),
+          createdAt: Date.now() + idx,
+          wingId,
+          wingTopic: matched.title,
+          lensLabel: lens.label,
+          branchThreads: threads,
+        };
+      });
+
+      await Promise.all(newArts.map((a) => saveArtifact(a)));
+      setArtifacts((prev) => [...newArts, ...prev]);
+      const lead = newArts[0];
+      setSelectedArtifactId(lead.id);
+      setTrail((prev) => [
+        ...prev.slice(-5),
+        {
+          wingId,
+          topic: matched.title,
+          z: wingAnchorZ,
+          leadArtifactId: lead.id,
+        },
+      ]);
+
+      if (!exact) {
+        setExcavationError(
+          `Not in the ${snapshot.topics.length}-topic web showcase — showing closest match "${matched.title}". Run Dig locally with llama.cpp for any topic.`
+        );
+      }
+      return;
+    }
+
+    const displayTopic =
+      cleanTopic.charAt(0).toUpperCase() + cleanTopic.slice(1);
+    setIsExcavating(true);
+    setExcavationProgress(`Digging into ${displayTopic} (0/4)…`);
 
     const stratum = resolveStratumForQuery(cleanTopic);
     const adapter = getActiveAdapter();
     let completedCount = 0;
     let firstArtifactId: string | null = null;
 
-    // Push breadcrumb immediately so user sees the rabbit-hole path grow
+    // Push breadcrumb immediately so user sees the path grow
     setTrail((prev) => [
       ...prev.slice(-5),
       { wingId, topic: displayTopic, z: wingAnchorZ },
@@ -278,6 +405,18 @@ export function App() {
   const handleDigDeeper = async (art: Artifact) => {
     if (isExcavating) return;
 
+    // In Web Showcase mode, jump to the strongest connected topic in the snapshot
+    if (activeModelId === 'showcase') {
+      const nextThread = art.branchThreads?.[0];
+      if (nextThread) {
+        setQuery(nextThread);
+        await excavateWing(nextThread);
+      } else {
+        await handleWander();
+      }
+      return;
+    }
+
     setExcavationError(null);
     setIsExcavating(true);
     setExcavationProgress(`Digging deeper into ${art.title}…`);
@@ -354,12 +493,22 @@ export function App() {
   const handleWander = async () => {
     if (isExcavating) return;
     setExcavationError(null);
-    setExcavationProgress('Pulling an undiscovered volume from the weights…');
     const seen = new Set<string>();
     for (const a of artifactsRef.current) {
       if (a.wingTopic) seen.add(a.wingTopic.toLowerCase());
       seen.add(a.title.toLowerCase());
     }
+
+    if (activeModelId === 'showcase') {
+      const snapshot = snapshotRef.current ?? (await loadArchiveSnapshot());
+      if (!snapshot) return;
+      const pick = pickRandomSnapshotTopic(snapshot, seen);
+      setQuery(pick.title);
+      await excavateWing(pick.title);
+      return;
+    }
+
+    setExcavationProgress('Pulling an undiscovered volume from the weights…');
     const topic = await pickSerendipityTopic(getActiveAdapter(), seen);
     setQuery(topic);
     await excavateWing(topic);
@@ -429,8 +578,9 @@ export function App() {
     void excavateWing(entry.title, worldZ);
   };
 
-  // Whenever the active model changes (or comes online), seed its front shelves straight from its own weights!
+  // Whenever a live local model becomes active, seed its front shelves straight from its own weights
   useEffect(() => {
+    if (activeModelId === 'showcase') return;
     const adapter = getActiveAdapter();
     void infiniteCatalog
       .seedModelFromWeights(activeModelId, adapter)
@@ -440,6 +590,7 @@ export function App() {
   }, [activeModelId, getActiveAdapter]);
 
   const handleNeedMoreTitles = useCallback(() => {
+    if (activeModelId === 'showcase') return;
     void infiniteCatalog
       .expandFromWeights(activeModelId, getActiveAdapter())
       .then((changed) => {
@@ -604,6 +755,7 @@ export function App() {
         isOpen={isSettingsOpen}
         models={models}
         activeModelId={activeModelId}
+        snapshotTopicCount={snapshotTopicCount}
         bookmarkBinder={bookmarkBinder}
         bookmarkedArtifacts={bookmarkedArtifacts}
         allArtifacts={artifacts}
@@ -612,7 +764,7 @@ export function App() {
           setActiveModelId(id);
           setSelectedArtifactId(null);
           setTrail([]);
-          void refreshStatuses();
+          void refreshStatuses(false);
         }}
         onSelectBookmark={handleSelectArtifact}
         onRemoveBookmark={(id) => void handleRemoveBookmark(id)}

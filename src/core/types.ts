@@ -1,6 +1,6 @@
 export type ConfidenceTier = 'verbatim' | 'reconstruction' | 'speculative';
 
-export type EngineKind = 'llama-server';
+export type EngineKind = 'llama-server' | 'snapshot';
 
 export interface TokenAlternative {
   token: string;

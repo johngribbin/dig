@@ -21,6 +21,7 @@ interface EngineModalProps {
   isOpen: boolean;
   models: LocalModelOption[];
   activeModelId: string;
+  snapshotTopicCount?: number;
   bookmarkBinder: Binder | null;
   bookmarkedArtifacts: Artifact[];
   allArtifacts: Artifact[];
@@ -45,6 +46,7 @@ export function EngineModal({
   isOpen,
   models,
   activeModelId,
+  snapshotTopicCount = 0,
   bookmarkBinder,
   bookmarkedArtifacts,
   allArtifacts,
@@ -161,6 +163,21 @@ export function EngineModal({
               </div>
             )}
           </div>
+
+          {activeModelId === 'showcase' && (
+            <p className="mt-2.5 text-[11px] leading-relaxed text-[#a9b6d4]">
+              Browsing {snapshotTopicCount || 38} pre-probed Qwen4-35B-A3B entries with real token probabilities.{' '}
+              <a
+                href="https://github.com/johngribbin/dig"
+                target="_blank"
+                rel="noreferrer"
+                className="text-[#f0d494] underline decoration-[#f0d494]/40 underline-offset-2 hover:text-[#fff6df]"
+              >
+                Run locally with llama.cpp
+              </a>{' '}
+              for any topic.
+            </p>
+          )}
         </div>
 
         {/* 2. Bookmarks List */}

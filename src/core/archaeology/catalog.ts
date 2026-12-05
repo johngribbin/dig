@@ -137,6 +137,19 @@ export class InfiniteCatalog {
     return this.getBucket(modelId).entries.length;
   }
 
+  setStaticCatalog(
+    modelId: string,
+    items: Array<{ title: string; domain: string; accent: 'gold' | 'blue' | 'violet' }>
+  ) {
+    if (items.length === 0) return;
+    this.buckets.set(modelId, {
+      entries: items,
+      seen: new Set(items.map((i) => i.title.toLowerCase())),
+      seededFromWeights: true,
+      isGenerating: false,
+    });
+  }
+
   /**
    * Immediately pulls 18 live subjects directly out of a model's weights and
    * places them right at the front of that model's corridor walls so switching

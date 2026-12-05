@@ -2,7 +2,7 @@
 
 Dig is a local web app for exploring what an open-weight language model knows by walking through a 3D library instead of typing into a chat box.
 
-It connects to local `llama-server` instances over HTTP, requests raw completions with token-level log-probabilities, and maps topics onto floating volumes inside a Three.js corridor. Clicking a volume or searching a subject runs four parallel probes against the active model: Overview, Quote, Influences, and Lore. Each passage is scored for memorization confidence using perplexity, zlib compression ratio, and Min-K% probability, then saved locally in IndexedDB.
+A static showcase backed by pre-probed Qwen4-35B-A3B entries runs at `https://johngribbin.github.io/dig/`. When run locally with `llama-server`, Dig connects over HTTP, requests raw completions with token-level log-probabilities, and maps topics onto floating volumes inside a Three.js corridor. Clicking a volume or searching a subject runs four parallel probes against the active model: Overview, Quote, Influences, and Lore. Each passage is scored for memorization confidence using perplexity, zlib compression ratio, and Min-K% probability, then saved locally in IndexedDB.
 
 ## How it works
 
@@ -68,6 +68,9 @@ src/
     archaeology/verification.ts            Perplexity, zlib entropy ratio, and Min-K% confidence scoring
     archaeology/wings.ts                   Four-lens prompt builders, link extraction, and random topic picker
     inference/llamaServer.ts               HTTP client for llama-server /completion with n_probs
+    inference/snapshotArchive.ts           Static showcase loader, fuzzy topic search, and token decoder
     vault/vaultStore.ts                    Dexie IndexedDB storage and Markdown export
     voice/voiceEngine.ts                   Native Web Speech API reader with sentence segmentation
+scripts/
+  generate-snapshot.mjs                    Pre-probes a local llama-server to build public/archive-snapshot.json
 ```

@@ -4,6 +4,12 @@ import { resolveStratumForQuery } from './strata';
 import { extractBranchThreads } from './wings';
 import { exportBinderToMarkdown } from '../vault/vaultStore';
 import { splitIntoSentences } from '../voice/voiceEngine';
+import {
+  decodeSnapshotTokens,
+  findSnapshotTopic,
+  pickSnapshotBranchThreads,
+  type ArchiveSnapshot,
+} from '../inference/snapshotArchive';
 import type { Artifact, Binder, TokenLogprob } from '../types';
 
 function makeUniformTokens(text: string, prob: number): TokenLogprob[] {
@@ -117,5 +123,54 @@ describe('Vault Markdown Export & Sentence Segmentation', () => {
     expect(threads).toContain('Olivier Messiaen');
     expect(threads).toContain('Ondes Martenot');
     expect(threads.some((t) => t.toLowerCase() === 'radiohead')).toBe(false);
+  });
+
+  it('resolves showcase snapshot topics, decodes probabilities, and links neighbor threads', () => {
+    const snapshot: ArchiveSnapshot = {
+      version: 1,
+      modelName: 'Qwen4-35B-A3B-Q4_K_M',
+      generatedAt: '2026-12-05',
+      topics: [
+        {
+          title: 'Ondes Martenot',
+          domain: 'Electronic Music',
+          accent: 'blue',
+          lenses: {
+            chronicle: {
+              t: 'Ondes Martenot is an early electronic instrument used alongside Delia Derbyshire in studio experiments.',
+              p: [['Ondes', 92], [' Martenot', 96], [' is', 88]],
+            },
+            primary: { t: 'Quote text.', p: [['Quote', 80]] },
+            roots: { t: 'Influences text.', p: [['Influences', 75]] },
+            marginalia: { t: 'Lore text.', p: [['Lore', 70]] },
+          },
+        },
+        {
+          title: 'Delia Derbyshire',
+          domain: 'Electronic Music',
+          accent: 'blue',
+          lenses: {
+            chronicle: { t: 'Delia Derbyshire pioneered tape-loop electronic music.', p: [['Delia', 95]] },
+            primary: { t: 'Quote.', p: [['Quote', 80]] },
+            roots: { t: 'Roots.', p: [['Roots', 75]] },
+            marginalia: { t: 'Lore.', p: [['Lore', 70]] },
+          },
+        },
+      ],
+    };
+
+    const match = findSnapshotTopic(snapshot, 'ondes');
+    expect(match.exact).toBe(true);
+    expect(match.topic.title).toBe('Ondes Martenot');
+
+    const decoded = decodeSnapshotTokens(match.topic.lenses.chronicle.p);
+    expect(decoded[0].prob).toBeCloseTo(0.92, 2);
+
+    const threads = pickSnapshotBranchThreads(
+      match.topic,
+      match.topic.lenses.chronicle.t,
+      snapshot
+    );
+    expect(threads).toContain('Delia Derbyshire');
   });
 });
