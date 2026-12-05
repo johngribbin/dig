@@ -191,6 +191,18 @@ export function DriftCompassIcon({ className = 'w-3.5 h-3.5', ...props }: IconPr
   );
 }
 
+/** Minimal 1.2px hairline die icon for Random discovery */
+export function DieHairlineIcon({ className = 'w-4 h-4', ...props }: IconProps) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" className={className} {...props}>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="2.2" stroke="currentColor" strokeWidth="1.2" />
+      <circle cx="5.5" cy="5.5" r="0.9" fill="currentColor" />
+      <circle cx="8" cy="8" r="0.9" fill="currentColor" />
+      <circle cx="10.5" cy="10.5" r="0.9" fill="currentColor" />
+    </svg>
+  );
+}
+
 /** Minimal geometric precision sliders icon for Settings */
 export function SettingsHairlineIcon({ className = 'w-4 h-4', ...props }: IconProps) {
   return (

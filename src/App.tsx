@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HolographicCorridor } from './components/Corridor/HolographicCorridor';
 import { ArtifactInspector } from './components/HUD/ArtifactInspector';
-import { ResearchBankDrawer } from './components/HUD/ResearchBankDrawer';
-import { EngineModal } from './components/HUD/EngineModal';
+import {
+  EngineModal,
+  type LocalModelOption,
+} from './components/HUD/EngineModal';
 import { AudiobookBar } from './components/HUD/AudiobookBar';
 import {
+  DieHairlineIcon,
   SearchReticleIcon,
   SettingsHairlineIcon,
 } from './components/Icons';
 import type {
   Artifact,
   Binder,
-  EngineKind,
-  EngineStatus,
   InferenceEngine,
   ProbeMode,
 } from './core/types';
@@ -33,17 +34,13 @@ import {
   type CatalogEntry,
 } from './core/archaeology/catalog';
 import { verifyExcavation } from './core/archaeology/verification';
-import { DemoArchiveAdapter } from './core/inference/demoArchive';
 import { LlamaServerAdapter } from './core/inference/llamaServer';
-import { WebLLMAdapter, type WebLLMProgress } from './core/inference/webLlm';
 import {
   addArtifactToBinder,
   createBinder,
-  deleteBinder,
   initializeVault,
   removeArtifactFromBinder,
   saveArtifact,
-  updateBinderNote,
 } from './core/vault/vaultStore';
 import { voiceEngine, type VoiceState } from './core/voice/voiceEngine';
 
@@ -71,36 +68,34 @@ export function App() {
   const [excavationError, setExcavationError] = useState<string | null>(null);
   const [trail, setTrail] = useState<TrailStop[]>([]);
 
-  const [isBankOpen, setIsBankOpen] = useState(false);
-  const [isEngineModalOpen, setIsEngineModalOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
-  const demoAdapter = useMemo(() => new DemoArchiveAdapter(), []);
-  const llamaAdapter = useMemo(() => new LlamaServerAdapter(), []);
-  const webllmAdapter = useMemo(() => new WebLLMAdapter(), []);
+  // Two local llama-server endpoints: Qwen4-35B-A3B (:8080) & LiquidAI LFM3-1.7B (:8081)
+  const qwen4Adapter = useMemo(
+    () => new LlamaServerAdapter('http://127.0.0.1:8080'),
+    []
+  );
+  const lfm3Adapter = useMemo(
+    () => new LlamaServerAdapter('http://127.0.0.1:8081'),
+    []
+  );
 
-  const [activeEngine, setActiveEngine] = useState<EngineKind>('llama-server');
-  const [llamaUrl, setLlamaUrl] = useState('http://127.0.0.1:8080');
-  const [webllmProgress, setWebllmProgress] = useState<WebLLMProgress>({
-    progress: 0,
-    text: 'Idle',
-  });
-  const [statuses, setStatuses] = useState<Record<EngineKind, EngineStatus>>({
-    demo: {
-      ready: true,
-      label: 'Archive Demo',
-      detail: 'Instant offline archival simulator',
-    },
-    'llama-server': {
+  const [activeModelId, setActiveModelId] = useState<string>('qwen4');
+  const [catalogVersion, setCatalogVersion] = useState<number>(0);
+  const [models, setModels] = useState<LocalModelOption[]>([
+    {
+      id: 'qwen4',
+      label: 'Qwen4-35B-A3B (32.9 GB)',
+      url: 'http://127.0.0.1:8080',
       ready: false,
-      label: 'Local Model',
-      detail: 'Checking http://127.0.0.1:8080...',
     },
-    webllm: {
+    {
+      id: 'lfm3',
+      label: 'LiquidAI LFM3-1.7B (1.0 GB)',
+      url: 'http://127.0.0.1:8081',
       ready: false,
-      label: 'WebGPU',
-      detail: 'Click Load ~1 GB Model',
     },
-  });
+  ]);
 
   const [voiceState, setVoiceState] = useState<VoiceState>(() =>
     voiceEngine.getState()
@@ -110,16 +105,27 @@ export function App() {
   artifactsRef.current = artifacts;
 
   const refreshStatuses = useCallback(async () => {
-    const [d, l, w] = await Promise.all([
-      demoAdapter.checkStatus(),
-      llamaAdapter.checkStatus(),
-      webllmAdapter.checkStatus(),
+    const [q, l] = await Promise.all([
+      qwen4Adapter.checkStatus(),
+      lfm3Adapter.checkStatus(),
     ]);
-    setStatuses({ demo: d, 'llama-server': l, webllm: w });
-    if (l.ready) {
-      setActiveEngine((prev) => (prev === 'demo' ? 'llama-server' : prev));
-    }
-  }, [demoAdapter, llamaAdapter, webllmAdapter]);
+    setModels([
+      {
+        id: 'qwen4',
+        label: 'Qwen4-35B-A3B (32.9 GB)',
+        url: 'http://127.0.0.1:8080',
+        ready: q.ready,
+        modelName: q.modelName,
+      },
+      {
+        id: 'lfm3',
+        label: 'LiquidAI LFM3-1.7B (1.0 GB)',
+        url: 'http://127.0.0.1:8081',
+        ready: l.ready,
+        modelName: l.modelName,
+      },
+    ]);
+  }, [qwen4Adapter, lfm3Adapter]);
 
   useEffect(() => {
     void initializeVault().then(({ artifacts: a, binders: b }) => {
@@ -151,22 +157,9 @@ export function App() {
       .sort((a, b) => b.coords.z - a.coords.z);
   }, [artifacts, selectedArtifact]);
 
-  const getActiveAdapter = (): InferenceEngine => {
-    if (activeEngine === 'llama-server') return llamaAdapter;
-    if (activeEngine === 'webllm') return webllmAdapter;
-    return demoAdapter;
-  };
-
-  const handleLoadWebLLM = async () => {
-    try {
-      await webllmAdapter.initialize((p) => setWebllmProgress(p));
-      await refreshStatuses();
-    } catch (err) {
-      setExcavationError(
-        err instanceof Error ? err.message : 'Failed to initialize WebGPU model'
-      );
-    }
-  };
+  const getActiveAdapter = useCallback((): InferenceEngine => {
+    return activeModelId === 'lfm3' ? lfm3Adapter : qwen4Adapter;
+  }, [activeModelId, lfm3Adapter, qwen4Adapter]);
 
   const handleSelectArtifact = (art: Artifact) => {
     setSelectedArtifactId(art.id);
@@ -219,7 +212,7 @@ export function App() {
           const text =
             lens.id === 'chronicle' &&
             !result.text.toLowerCase().startsWith(displayTopic.toLowerCase())
-              ? `${displayTopic} ${result.text}`
+              ? `${displayTopic} is ${result.text}`
               : result.text;
 
           const metrics = verifyExcavation(text, result.tokens);
@@ -401,18 +394,26 @@ export function App() {
     );
   };
 
-  const handleCreateBinder = async (title: string, subtitle: string) => {
-    const b = await createBinder(title, subtitle);
-    setBinders((prev) => [b, ...prev]);
-  };
+  const bookmarkBinder = binders[0] ?? null;
 
-  const handleDeleteBinder = async (binderId: string) => {
-    await deleteBinder(binderId);
-    setBinders((prev) => prev.filter((b) => b.id !== binderId));
-  };
+  const bookmarkedArtifacts = useMemo(() => {
+    if (!bookmarkBinder) return [];
+    const byId = new Map(artifacts.map((a) => [a.id, a]));
+    return bookmarkBinder.artifactIds
+      .map((id) => byId.get(id))
+      .filter((a): a is Artifact => Boolean(a));
+  }, [bookmarkBinder, artifacts]);
 
-  const handleBankToBinder = async (binderId: string, artifactId: string) => {
-    const updated = await addArtifactToBinder(binderId, artifactId);
+  const handleToggleBookmark = async (art: Artifact) => {
+    let target = bookmarkBinder;
+    if (!target) {
+      target = await createBinder('Bookmarks', 'Saved Folios');
+      setBinders([target]);
+    }
+    const alreadySaved = target.artifactIds.includes(art.id);
+    const updated = alreadySaved
+      ? await removeArtifactFromBinder(target.id, art.id)
+      : await addArtifactToBinder(target.id, art.id);
     if (updated) {
       setBinders((prev) =>
         prev.map((b) => (b.id === updated.id ? updated : b))
@@ -420,39 +421,12 @@ export function App() {
     }
   };
 
-  const handleBankWingToBinder = async (
-    binderId: string,
-    wingItems: Artifact[]
-  ) => {
-    let latest: Binder | undefined;
-    for (const item of wingItems) {
-      latest = await addArtifactToBinder(binderId, item.id);
-    }
-    if (latest) {
-      setBinders((prev) =>
-        prev.map((b) => (b.id === latest!.id ? latest! : b))
-      );
-    }
-  };
-
-  const handleRemoveFromBinder = async (
-    binderId: string,
-    artifactId: string
-  ) => {
-    const updated = await removeArtifactFromBinder(binderId, artifactId);
-    if (updated) {
-      setBinders((prev) =>
-        prev.map((b) => (b.id === updated.id ? updated : b))
-      );
-    }
-  };
-
-  const handleUpdateNote = async (
-    binderId: string,
-    artifactId: string,
-    note: string
-  ) => {
-    const updated = await updateBinderNote(binderId, artifactId, note);
+  const handleRemoveBookmark = async (artifactId: string) => {
+    if (!bookmarkBinder) return;
+    const updated = await removeArtifactFromBinder(
+      bookmarkBinder.id,
+      artifactId
+    );
     if (updated) {
       setBinders((prev) =>
         prev.map((b) => (b.id === updated.id ? updated : b))
@@ -466,26 +440,17 @@ export function App() {
 
   const handleListenWing = (topic: string, items: Artifact[]) => {
     const script = items
-      .map(
-        (art) =>
-          `${art.lensLabel ?? art.title}. ${art.excavatedText}`
-      )
+      .map((art) => `${art.lensLabel ?? art.title}. ${art.excavatedText}`)
       .join(' ');
-    void voiceEngine.playText(`${topic} — Full Wing Lecture`, script);
+    void voiceEngine.playText(`${topic}`, script);
   };
 
-  const handleListenBinder = (binder: Binder, items: Artifact[]) => {
-    const fullScript = items
-      .map(
-        (art, idx) =>
-          `Chapter ${idx + 1}: ${art.title}. ${art.excavatedText}${
-            binder.notes[art.id]
-              ? ` Archivist note: ${binder.notes[art.id]}`
-              : ''
-          }`
-      )
+  const handleListenBookmarks = () => {
+    if (bookmarkedArtifacts.length === 0) return;
+    const script = bookmarkedArtifacts
+      .map((art) => `${art.title}. ${art.excavatedText}`)
       .join(' ');
-    void voiceEngine.playText(binder.title, fullScript);
+    void voiceEngine.playText('Bookmarks', script);
   };
 
   const handleOpenCatalogEntry = (entry: CatalogEntry, worldZ: number) => {
@@ -493,17 +458,47 @@ export function App() {
     void excavateWing(entry.title, worldZ);
   };
 
-  const handleNeedMoreTitles = useCallback(() => {
-    const adapter =
-      activeEngine === 'llama-server'
-        ? llamaAdapter
-        : activeEngine === 'webllm'
-        ? webllmAdapter
-        : demoAdapter;
-    void infiniteCatalog.expandFromWeights(adapter);
-  }, [activeEngine, llamaAdapter, webllmAdapter, demoAdapter]);
+  // Whenever the active model changes (or comes online), seed its front shelves straight from its own weights!
+  useEffect(() => {
+    const adapter = getActiveAdapter();
+    void infiniteCatalog
+      .seedModelFromWeights(activeModelId, adapter)
+      .then((changed) => {
+        if (changed) setCatalogVersion((v) => v + 1);
+      });
+  }, [activeModelId, getActiveAdapter]);
 
-  const activeStatus = statuses[activeEngine];
+  const handleNeedMoreTitles = useCallback(() => {
+    void infiniteCatalog
+      .expandFromWeights(activeModelId, getActiveAdapter())
+      .then((changed) => {
+        if (changed) setCatalogVersion((v) => v + 1);
+      });
+  }, [activeModelId, getActiveAdapter]);
+
+  const previousTrailStop = useMemo(() => {
+    if (trail.length < 2) return null;
+    const currentWingId = selectedArtifact?.wingId;
+    const idx = currentWingId
+      ? trail.findIndex((s) => s.wingId === currentWingId)
+      : trail.length - 1;
+    if (idx > 0) return trail[idx - 1];
+    return null;
+  }, [trail, selectedArtifact?.wingId]);
+
+  const handleGoBack = () => {
+    if (!previousTrailStop) return;
+    setTrail((prev) => {
+      const idx = prev.findIndex((s) => s.wingId === previousTrailStop.wingId);
+      return idx >= 0 ? prev.slice(0, idx + 1) : prev.slice(0, -1);
+    });
+    setTargetZ(previousTrailStop.z);
+    if (previousTrailStop.leadArtifactId) {
+      setSelectedArtifactId(previousTrailStop.leadArtifactId);
+    }
+  };
+
+  const activeModel = models.find((m) => m.id === activeModelId) ?? models[0];
 
   return (
     <div className="relative h-screen w-screen overflow-hidden select-none">
@@ -512,6 +507,8 @@ export function App() {
       <HolographicCorridor
         artifacts={[]}
         selectedArtifactId={selectedArtifactId}
+        activeModelId={activeModelId}
+        catalogVersion={catalogVersion}
         targetZ={targetZ}
         isExcavating={isExcavating}
         onSelectArtifact={handleSelectArtifact}
@@ -524,12 +521,8 @@ export function App() {
 
       {/* Top HUD Bar */}
       <header className="pointer-events-none fixed left-6 right-6 top-5 z-20 flex items-center justify-between gap-3">
-        {/* Minimal Brand Mark */}
-        <div className="glass-pill pointer-events-auto flex shrink-0 items-center whitespace-nowrap rounded-xl px-4 py-2">
-          <span className="font-serif-editorial text-[22px] font-medium leading-none tracking-tight text-[#fffcf5]">
-            Dig
-          </span>
-        </div>
+        {/* Left balance spacer so search stays perfectly centered */}
+        <div className="h-10 w-10 shrink-0" />
 
         {/* Center Search & Wing Excavation Bar */}
         <form
@@ -541,84 +534,57 @@ export function App() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Dig into anything…"
+            placeholder="Search"
             className="min-w-0 flex-1 bg-transparent py-1 text-[13px] font-normal text-[#fffcf5] placeholder-[#b2c0de] focus:outline-none"
           />
 
-          <button
-            type="submit"
-            disabled={isExcavating || !query.trim()}
-            className="shrink-0 whitespace-nowrap rounded-lg border border-[#e6cb91]/50 bg-[#e6cb91]/20 px-4 py-1.5 text-[12px] font-medium text-[#fff8e6] transition hover:bg-[#e6cb91]/32 disabled:opacity-45"
-          >
-            {isExcavating ? 'Digging…' : 'Dig'}
-          </button>
+          {query.trim().length > 0 && (
+            <button
+              type="submit"
+              disabled={isExcavating}
+              className="shrink-0 whitespace-nowrap rounded-lg border border-[#e6cb91]/50 bg-[#e6cb91]/20 px-3.5 py-1.5 text-[12px] font-medium text-[#fff8e6] transition hover:bg-[#e6cb91]/32 disabled:opacity-45"
+            >
+              {isExcavating ? 'Digging…' : 'Dig'}
+            </button>
+          )}
 
           <button
             type="button"
             onClick={() => void handleWander()}
             disabled={isExcavating}
-            title="Pull a random discovery straight from the model's weights"
-            className="shrink-0 whitespace-nowrap rounded-lg border border-white/16 bg-white/8 px-3 py-1.5 text-[12px] font-medium text-[#e4ecfb] transition hover:border-[#e6cb91]/50 hover:bg-white/16 hover:text-[#fff8e6] disabled:opacity-45"
+            title="Random discovery"
+            aria-label="Random discovery"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#c9d4eb] transition hover:bg-white/10 hover:text-[#fff6df] disabled:opacity-45"
           >
-            Random
+            <DieHairlineIcon className="h-4 w-4" />
           </button>
         </form>
 
-        {/* Top-Right Minimal Settings Icon (houses Model Engine + Research Bank) */}
+        {/* Top-Right Minimal Settings Icon (Model dropdown + Bookmarks) */}
         <div className="pointer-events-auto flex shrink-0 items-center">
           <button
-            onClick={() => setIsEngineModalOpen(true)}
+            onClick={() => setIsSettingsOpen(true)}
             className="glass-pill relative flex h-10 w-10 items-center justify-center rounded-xl text-[#eef3fc] transition hover:border-[#e6cb91]/60 hover:text-[#fff8e6]"
-            title="Settings, Model Engine & Research Bank"
+            title="Settings & Bookmarks"
             aria-label="Settings"
           >
             <SettingsHairlineIcon className="h-4 w-4" />
             <span
               className={`absolute right-2 top-2 h-1.5 w-1.5 rounded-full ${
-                activeStatus.ready ? 'bg-emerald-400' : 'bg-amber-400'
+                activeModel?.ready ? 'bg-emerald-400' : 'bg-amber-400'
               }`}
             />
           </button>
         </div>
       </header>
 
-      {/* Rabbit-Hole Breadcrumb Trail & Live Progress Pill */}
-      {(trail.length > 0 || excavationProgress) && (
-        <div className="pointer-events-none fixed left-1/2 top-[72px] z-20 flex max-w-[calc(100vw-3rem)] -translate-x-1/2 flex-col items-center gap-1.5">
-          {trail.length > 0 && (
-            <div className="glass-pill pointer-events-auto flex items-center gap-1.5 overflow-x-auto rounded-full px-3.5 py-1 text-[11px] text-[#d5dff2]">
-              <span className="text-[10px] font-medium tracking-[0.16em] text-[#e6cb91] uppercase">
-                Trail
-              </span>
-              {trail.map((stop, idx) => (
-                <div key={stop.wingId} className="flex items-center gap-1.5">
-                  {idx > 0 && <span className="text-[#8e9ec2]">›</span>}
-                  <button
-                    onClick={() => {
-                      setTargetZ(stop.z);
-                      if (stop.leadArtifactId) {
-                        setSelectedArtifactId(stop.leadArtifactId);
-                      }
-                    }}
-                    className={`whitespace-nowrap transition hover:text-white ${
-                      idx === trail.length - 1
-                        ? 'font-medium text-[#fff7e2]'
-                        : 'text-[#b9c6e0]'
-                    }`}
-                  >
-                    {stop.topic}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {excavationProgress && (
-            <div className="glass-pill flex items-center gap-2 rounded-full px-3.5 py-1 text-[11px] font-medium text-[#fff4d4]">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#f0d494]" />
-              <span>{excavationProgress}</span>
-            </div>
-          )}
+      {/* Transient Digging Progress Pill (only visible while Qwen4 is generating) */}
+      {excavationProgress && (
+        <div className="pointer-events-none fixed left-1/2 top-[72px] z-20 -translate-x-1/2">
+          <div className="glass-pill flex items-center gap-2 rounded-full px-3.5 py-1 text-[11px] font-medium text-[#fff4d4]">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#f0d494]" />
+            <span>{excavationProgress}</span>
+          </div>
         </div>
       )}
 
@@ -640,32 +606,21 @@ export function App() {
         <ArtifactInspector
           artifact={selectedArtifact}
           wingSiblings={wingSiblings}
-          binders={binders}
+          isBookmarked={Boolean(
+            bookmarkBinder?.artifactIds.includes(selectedArtifact.id)
+          )}
           isExcavating={isExcavating}
+          previousTopic={previousTrailStop?.topic ?? null}
+          onGoBack={handleGoBack}
           onClose={() => setSelectedArtifactId(null)}
           onDigDeeper={handleDigDeeper}
           onFollowThread={handleFollowThread}
           onSelectSibling={handleSelectArtifact}
-          onBankToBinder={handleBankToBinder}
-          onBankWingToBinder={handleBankWingToBinder}
+          onToggleBookmark={(art) => void handleToggleBookmark(art)}
           onListen={handleListenArtifact}
           onListenWing={handleListenWing}
         />
       )}
-
-      {/* Left Research Bank Drawer */}
-      <ResearchBankDrawer
-        isOpen={isBankOpen}
-        binders={binders}
-        artifacts={artifacts}
-        onClose={() => setIsBankOpen(false)}
-        onCreateBinder={handleCreateBinder}
-        onDeleteBinder={handleDeleteBinder}
-        onRemoveArtifact={handleRemoveFromBinder}
-        onUpdateNote={handleUpdateNote}
-        onSelectArtifact={handleSelectArtifact}
-        onListenBinder={handleListenBinder}
-      />
 
       {/* Bottom Offline Audiobook Player */}
       <AudiobookBar
@@ -679,23 +634,24 @@ export function App() {
         onSetVoiceId={(v) => voiceEngine.setVoiceId(v)}
       />
 
-      {/* Settings Modal (Research Bank + Model Engine) */}
+      {/* Unified Settings Panel (Model dropdown + Bookmarks list) */}
       <EngineModal
-        isOpen={isEngineModalOpen}
-        activeEngine={activeEngine}
-        statuses={statuses}
-        llamaUrl={llamaUrl}
-        webllmProgress={webllmProgress}
-        binderCount={binders.length}
-        onOpenBank={() => setIsBankOpen(true)}
-        onClose={() => setIsEngineModalOpen(false)}
-        onSelectEngine={(k) => setActiveEngine(k)}
-        onUpdateLlamaUrl={(url) => {
-          setLlamaUrl(url);
-          llamaAdapter.setBaseUrl(url);
+        isOpen={isSettingsOpen}
+        models={models}
+        activeModelId={activeModelId}
+        bookmarkBinder={bookmarkBinder}
+        bookmarkedArtifacts={bookmarkedArtifacts}
+        allArtifacts={artifacts}
+        onClose={() => setIsSettingsOpen(false)}
+        onSelectModel={(id) => {
+          setActiveModelId(id);
+          setSelectedArtifactId(null);
+          setTrail([]);
+          void refreshStatuses();
         }}
-        onRefreshStatus={() => void refreshStatuses()}
-        onLoadWebLLM={() => void handleLoadWebLLM()}
+        onSelectBookmark={handleSelectArtifact}
+        onRemoveBookmark={(id) => void handleRemoveBookmark(id)}
+        onListenBookmarks={handleListenBookmarks}
       />
     </div>
   );

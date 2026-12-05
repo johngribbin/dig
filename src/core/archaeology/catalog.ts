@@ -13,13 +13,7 @@ interface RawCatalogItem {
   accent: 'gold' | 'blue' | 'violet';
 }
 
-/**
- * High-taste opening deck of genuinely fascinating real-world subjects across
- * human culture, music, lost science, architecture, literature, and history.
- * As the user glides deeper, Qwen4 dynamically streams endless new titles onto
- * upcoming shelves ahead of the camera.
- */
-const INITIAL_CATALOG: RawCatalogItem[] = [
+const FALLBACK_DECK: RawCatalogItem[] = [
   { title: 'Antikythera Mechanism', domain: 'Ancient Engineering', accent: 'gold' },
   { title: 'Ondes Martenot', domain: 'Electronic Music', accent: 'blue' },
   { title: 'The Library of Babel', domain: 'Literature', accent: 'gold' },
@@ -82,18 +76,55 @@ const INITIAL_CATALOG: RawCatalogItem[] = [
   { title: 'The Tunguska Event (1908)', domain: 'Planetary Science', accent: 'violet' },
 ];
 
-export class InfiniteCatalog {
-  private entries: RawCatalogItem[] = [...INITIAL_CATALOG];
-  private seenTitles = new Set<string>(
-    INITIAL_CATALOG.map((i) => i.title.toLowerCase())
-  );
-  private isGenerating = false;
+function deterministicShuffle(
+  items: RawCatalogItem[],
+  seedStr: string
+): RawCatalogItem[] {
+  const copy = [...items];
+  let seed = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    seed ^= seedStr.charCodeAt(i);
+    seed = Math.imul(seed, 16777619) >>> 0;
+  }
+  for (let i = copy.length - 1; i > 0; i--) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const j = seed % (i + 1);
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
 
-  getEntryForSlot(slotIndex: number): CatalogEntry {
-    // Handle positive and negative slot indices cleanly
-    const count = this.entries.length;
+interface ModelCatalogBucket {
+  entries: RawCatalogItem[];
+  seen: Set<string>;
+  seededFromWeights: boolean;
+  isGenerating: boolean;
+}
+
+export class InfiniteCatalog {
+  private buckets = new Map<string, ModelCatalogBucket>();
+
+  private getBucket(modelId: string): ModelCatalogBucket {
+    let bucket = this.buckets.get(modelId);
+    if (!bucket) {
+      // Each model starts with its own distinct deterministic ordering
+      const shuffled = deterministicShuffle(FALLBACK_DECK, `dig-${modelId}`);
+      bucket = {
+        entries: shuffled,
+        seen: new Set(shuffled.map((i) => i.title.toLowerCase())),
+        seededFromWeights: false,
+        isGenerating: false,
+      };
+      this.buckets.set(modelId, bucket);
+    }
+    return bucket;
+  }
+
+  getEntryForSlot(modelId: string, slotIndex: number): CatalogEntry {
+    const bucket = this.getBucket(modelId);
+    const count = bucket.entries.length;
     const normalized = ((slotIndex % count) + count) % count;
-    const item = this.entries[normalized];
+    const item = bucket.entries[normalized];
     return {
       slotIndex,
       title: item.title,
@@ -102,45 +133,83 @@ export class InfiniteCatalog {
     };
   }
 
-  getSize(): number {
-    return this.entries.length;
+  getSize(modelId: string): number {
+    return this.getBucket(modelId).entries.length;
   }
 
   /**
-   * Calls the active local LLM (e.g. Qwen4-35B-A3B) in the background to mint
-   * 12 brand-new obscure real-world subjects for upcoming shelves so gliding
-   * down the infinite library continuously reveals fresh, never-before-seen titles.
+   * Immediately pulls 18 live subjects directly out of a model's weights and
+   * places them right at the front of that model's corridor walls so switching
+   * models visibly changes the floating books around you!
    */
-  async expandFromWeights(adapter: InferenceEngine): Promise<boolean> {
-    if (this.isGenerating || adapter.kind === 'demo') return false;
-    this.isGenerating = true;
+  async seedModelFromWeights(
+    modelId: string,
+    adapter: InferenceEngine
+  ): Promise<boolean> {
+    const bucket = this.getBucket(modelId);
+    if (bucket.seededFromWeights || bucket.isGenerating || adapter.kind === 'demo') {
+      return false;
+    }
+    const items = await this.fetchBatchFromWeights(bucket, adapter, 18);
+    if (items.length > 0) {
+      bucket.seededFromWeights = true;
+      // Prepend live model-generated subjects right onto the front shelves!
+      bucket.entries = [...items, ...bucket.entries];
+      return true;
+    }
+    return false;
+  }
 
+  /**
+   * Appends 12 fresh model-generated subjects onto the distant horizon ahead
+   * as the user glides infinitely down the stacks.
+   */
+  async expandFromWeights(
+    modelId: string,
+    adapter: InferenceEngine
+  ): Promise<boolean> {
+    const bucket = this.getBucket(modelId);
+    if (bucket.isGenerating || adapter.kind === 'demo') return false;
+    const items = await this.fetchBatchFromWeights(bucket, adapter, 12);
+    if (items.length > 0) {
+      bucket.entries.push(...items);
+      return true;
+    }
+    return false;
+  }
+
+  private async fetchBatchFromWeights(
+    bucket: ModelCatalogBucket,
+    adapter: InferenceEngine,
+    count: number
+  ): Promise<RawCatalogItem[]> {
+    bucket.isGenerating = true;
     const accents: Array<'gold' | 'blue' | 'violet'> = ['gold', 'blue', 'violet'];
     const seedThemes = [
-      'obscure musical instruments, forgotten albums, lost films, and studio innovations',
+      'obscure musical instruments, cult albums, lost films, and studio innovations',
       'ancient engineering marvels, lost cities, strange maps, and vanished libraries',
-      'eccentric scientists, forgotten mathematical puzzles, optical inventions, and early computers',
-      'undeciphered scripts, apocryphal treatises, philosophical paradoxes, and historical mysteries',
+      'eccentric scientists, forgotten math puzzles, optical inventions, and early computers',
+      'undeciphered scripts, apocryphal treatises, paradoxes, and historical mysteries',
       'rare architectural wonders, maritime legends, botanical curiosities, and alchemical craft',
     ];
     const theme = seedThemes[Math.floor(Math.random() * seedThemes.length)];
 
     const prompt =
-      `List 12 specific, fascinating, real-world subjects spanning ${theme}.\n` +
+      `List ${count} specific, fascinating, real-world subjects spanning ${theme}.\n` +
       `Format each line strictly as: Title | Short Category\n` +
       `Example:\nOndes Martenot | Electronic Music\n` +
       `1. `;
 
     try {
       const res = await adapter.completeWithLogprobs(prompt, {
-        maxTokens: 220,
+        maxTokens: count * 18,
         temperature: 1.05,
         topP: 0.94,
         stop: ['\n\n\n'],
       });
 
       const lines = res.text.split('\n');
-      let added = 0;
+      const fresh: RawCatalogItem[] = [];
 
       for (const line of lines) {
         const cleaned = line.replace(/^\s*\d+[.)]\s*/, '').trim();
@@ -148,22 +217,21 @@ export class InfiniteCatalog {
         const [rawTitle, rawDomain] = cleaned.split('|').map((s) => s.trim());
         if (!rawTitle || rawTitle.length < 4 || rawTitle.length > 48) continue;
         const key = rawTitle.toLowerCase();
-        if (this.seenTitles.has(key)) continue;
+        if (bucket.seen.has(key)) continue;
 
-        this.seenTitles.add(key);
-        this.entries.push({
+        bucket.seen.add(key);
+        fresh.push({
           title: rawTitle,
           domain: (rawDomain || 'Archive').slice(0, 26),
-          accent: accents[(this.entries.length + added) % accents.length],
+          accent: accents[(bucket.entries.length + fresh.length) % accents.length],
         });
-        added++;
       }
 
-      return added > 0;
+      return fresh;
     } catch {
-      return false;
+      return [];
     } finally {
-      this.isGenerating = false;
+      bucket.isGenerating = false;
     }
   }
 }

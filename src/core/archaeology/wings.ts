@@ -28,7 +28,7 @@ export const WING_LENSES: WingLens[] = [
     temperature: 0.28,
     maxTokens: 135,
     buildPrompt: (topic) =>
-      `ARCHIVAL ENCYCLOPAEDIA — ${topic}\n\nHistorical & Cultural Significance:\n${topic} `,
+      `Concise English encyclopedia article on ${topic}.\n\nOverview:\n${topic} is `,
   },
   {
     id: 'primary',
@@ -40,7 +40,7 @@ export const WING_LENSES: WingLens[] = [
     temperature: 0.22,
     maxTokens: 130,
     buildPrompt: (topic) =>
-      `A famous verbatim quote, lyric, or primary-source passage directly associated with ${topic}:\n\n"`,
+      `In English, a famous verbatim quote or primary-source passage directly associated with ${topic}:\n\n"`,
   },
   {
     id: 'roots',
@@ -52,7 +52,7 @@ export const WING_LENSES: WingLens[] = [
     temperature: 0.45,
     maxTokens: 140,
     buildPrompt: (topic) =>
-      `Lesser-known precursors, rare influences, and unexpected historical roots behind ${topic}:\n\n1. `,
+      `In English, lesser-known precursors, rare influences, and unexpected historical roots behind ${topic}:\n\n1. `,
   },
   {
     id: 'marginalia',
@@ -61,10 +61,10 @@ export const WING_LENSES: WingLens[] = [
     side: 'right',
     zOffset: -9.0,
     yOffset: 2.25,
-    temperature: 0.5,
+    temperature: 0.48,
     maxTokens: 140,
     buildPrompt: (topic) =>
-      `A strange behind-the-scenes story, forgotten anecdote, myth, or surprising footnote from the lore of ${topic}:\n\n`,
+      `In English, a strange behind-the-scenes story, forgotten anecdote, or surprising historical footnote from the lore of ${topic}:\n\n`,
   },
 ];
 

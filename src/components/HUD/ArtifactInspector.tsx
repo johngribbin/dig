@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Artifact, Binder, TokenLogprob } from '../../core/types';
+import type { Artifact, TokenLogprob } from '../../core/types';
 import {
   AudioWaveIcon,
   CheckHairlineIcon,
@@ -10,14 +10,15 @@ import {
 interface ArtifactInspectorProps {
   artifact: Artifact;
   wingSiblings: Artifact[];
-  binders: Binder[];
+  isBookmarked: boolean;
   isExcavating: boolean;
+  previousTopic?: string | null;
+  onGoBack?: () => void;
   onClose: () => void;
   onDigDeeper: (artifact: Artifact) => void;
   onFollowThread: (thread: string) => void;
   onSelectSibling: (artifact: Artifact) => void;
-  onBankToBinder: (binderId: string, artifactId: string) => void;
-  onBankWingToBinder: (binderId: string, wingItems: Artifact[]) => void;
+  onToggleBookmark: (artifact: Artifact) => void;
   onListen: (artifact: Artifact) => void;
   onListenWing: (title: string, wingItems: Artifact[]) => void;
 }
@@ -51,30 +52,28 @@ function tokenHeatStyle(prob: number): string {
 export function ArtifactInspector({
   artifact,
   wingSiblings,
-  binders,
+  isBookmarked,
   isExcavating,
+  previousTopic,
+  onGoBack,
   onClose,
   onDigDeeper,
   onFollowThread,
   onSelectSibling,
-  onBankToBinder,
-  onBankWingToBinder,
+  onToggleBookmark,
   onListen,
   onListenWing,
 }: ArtifactInspectorProps) {
   const [showXRay, setShowXRay] = useState(false);
   const [hoveredTok, setHoveredTok] = useState<TokenLogprob | null>(null);
-  const [showBinderMenu, setShowBinderMenu] = useState(false);
-  const [justBankedId, setJustBankedId] = useState<string | null>(null);
   const bodyScrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Reset scroll and transient popovers cleanly whenever switching folios
+  // Reset scroll cleanly whenever switching folios
   useEffect(() => {
     if (bodyScrollRef.current) {
       bodyScrollRef.current.scrollTop = 0;
     }
     setHoveredTok(null);
-    setShowBinderMenu(false);
   }, [artifact.id]);
 
   const tierInfo = TIER_BADGE[artifact.metrics.tier];
@@ -92,13 +91,6 @@ export function ArtifactInspector({
     return bars;
   })();
 
-  const handleBank = (binderId: string) => {
-    onBankToBinder(binderId, artifact.id);
-    setJustBankedId(binderId);
-    setShowBinderMenu(false);
-    setTimeout(() => setJustBankedId(null), 1600);
-  };
-
   // Display clean topic title without repeating the tab suffix when tabs are visible
   const displayTitle =
     wingSiblings.length > 1 && artifact.wingTopic
@@ -108,6 +100,17 @@ export function ArtifactInspector({
   return (
     <aside className="glass-panel fixed right-6 top-20 bottom-20 z-20 flex w-[416px] max-w-[calc(100vw-3rem)] flex-col rounded-2xl p-6 text-[#f4efe4] transition-all">
       {/* Clean Header */}
+      {previousTopic && onGoBack && (
+        <button
+          type="button"
+          onClick={onGoBack}
+          className="mb-2.5 inline-flex w-fit items-center gap-1.5 text-[11px] font-medium text-[#b9c6e0] transition hover:text-[#fff6df]"
+        >
+          <span>←</span>
+          <span className="max-w-[260px] truncate">{previousTopic}</span>
+        </button>
+      )}
+
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2">
@@ -266,55 +269,76 @@ export function ArtifactInspector({
         )}
       </div>
 
-      {/* Interactive Confidence & Waveform Footer (click to toggle word-level X-Ray) */}
+      {/* Confidence & Waveform Footer with clean Inspect switch toggle */}
       <div className="mt-4 border-t border-[#e6cb91]/24 pt-3.5">
-        <button
-          type="button"
-          onClick={() => setShowXRay((v) => !v)}
-          title="Click to inspect word-by-word certainty heatmap & raw stats"
-          className={`group flex w-full items-end justify-between gap-4 rounded-xl px-2.5 py-2 text-left transition ${
-            showXRay
-              ? 'bg-[#e6cb91]/14 ring-1 ring-[#e6cb91]/40'
-              : 'hover:bg-white/8'
-          }`}
-        >
+        <div className="flex items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-[10px] font-medium tracking-[0.18em] text-[#b9c6e0] uppercase">
-              <span>Confidence</span>
-              <span className="text-[9px] tracking-wider text-[#e6cb91]/85 opacity-80 transition group-hover:opacity-100">
-                {showXRay ? '· Hide X-Ray' : '· Inspect'}
-              </span>
+            <div className="text-[10px] font-medium tracking-[0.18em] text-[#b9c6e0] uppercase">
+              Confidence
             </div>
             <div className="tabular-nums-ui mt-0.5 text-[32px] font-light leading-none tracking-tight text-[#fffcf5]">
               {artifact.metrics.compositeScore.toFixed(1)}
               <span className="ml-0.5 text-[19px] font-normal text-[#e6cb91]">%</span>
             </div>
+            <div className="mt-1 max-w-[165px] truncate text-[10px] tracking-wide text-[#9fb0d4]">
+              {artifact.modelName
+                .replace(/-00001-of-\d+\.gguf$/i, '')
+                .replace(/\.gguf$/i, '')}
+            </div>
           </div>
 
-          <svg
-            viewBox="0 0 170 34"
-            className="mb-0.5 h-8 w-44 overflow-visible"
-            aria-label="Token probability waveform"
-          >
-            {waveformBars.map((p, idx) => {
-              const h = Math.max(3, p * 30);
-              const x = idx * 5;
-              const y = 17 - h / 2;
-              return (
-                <rect
-                  key={idx}
-                  x={x}
-                  y={y}
-                  width={2.2}
-                  height={h}
-                  rx={1.1}
-                  fill={tierInfo.barColor}
-                  fillOpacity={0.35 + p * 0.65}
+          <div className="flex flex-col items-end gap-2">
+            {/* Crisp pill switch toggle for Inspect (heatmap + raw stats) */}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showXRay}
+              onClick={() => setShowXRay((v) => !v)}
+              className="flex items-center gap-2 text-[11px] font-medium text-[#c9d4eb] transition hover:text-white"
+            >
+              <span>Inspect</span>
+              <span
+                className={`relative inline-flex h-[18px] w-8 items-center rounded-full border transition-colors ${
+                  showXRay
+                    ? 'border-[#e6cb91]/70 bg-[#e6cb91]/35'
+                    : 'border-white/20 bg-white/10'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3 w-3 rounded-full transition-transform ${
+                    showXRay
+                      ? 'translate-x-[15px] bg-[#fff5d6]'
+                      : 'translate-x-[2px] bg-[#b9c6e0]'
+                  }`}
                 />
-              );
-            })}
-          </svg>
-        </button>
+              </span>
+            </button>
+
+            <svg
+              viewBox="0 0 170 28"
+              className="h-7 w-40 overflow-visible"
+              aria-label="Token probability waveform"
+            >
+              {waveformBars.map((p, idx) => {
+                const h = Math.max(3, p * 26);
+                const x = idx * 5;
+                const y = 14 - h / 2;
+                return (
+                  <rect
+                    key={idx}
+                    x={x}
+                    y={y}
+                    width={2.2}
+                    height={h}
+                    rx={1.1}
+                    fill={tierInfo.barColor}
+                    fillOpacity={0.35 + p * 0.65}
+                  />
+                );
+              })}
+            </svg>
+          </div>
+        </div>
 
         {/* Action Buttons */}
         <div className="relative mt-3 grid grid-cols-3 gap-2">
@@ -327,18 +351,22 @@ export function ArtifactInspector({
           </button>
 
           <button
-            onClick={() => setShowBinderMenu((v) => !v)}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-white/18 bg-white/8 px-3 py-2 text-[12px] font-medium text-[#f2f5fc] transition hover:bg-white/16"
+            onClick={() => onToggleBookmark(artifact)}
+            className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-[12px] font-medium transition ${
+              isBookmarked
+                ? 'border-[#e6cb91]/55 bg-[#e6cb91]/20 text-[#fff6df]'
+                : 'border-white/18 bg-white/8 text-[#f2f5fc] hover:bg-white/16'
+            }`}
           >
-            {justBankedId ? (
+            {isBookmarked ? (
               <>
                 <CheckHairlineIcon className="h-3.5 w-3.5 text-[#f0d494]" />
-                Saved
+                Bookmarked
               </>
             ) : (
               <>
                 <FolioStackIcon className="h-3.5 w-3.5 text-[#e6cb91]" />
-                Save
+                Bookmark
               </>
             )}
           </button>
@@ -357,57 +385,6 @@ export function ArtifactInspector({
             <AudioWaveIcon className="h-3.5 w-3.5 text-[#a4d2ff]" />
             Listen
           </button>
-
-          {/* Quick-Save Collection Picker Popover */}
-          {showBinderMenu && (
-            <div className="glass-panel absolute bottom-12 left-0 right-0 z-30 rounded-xl p-2 shadow-2xl">
-              <div className="px-2.5 py-1 text-[10px] font-medium tracking-[0.16em] text-[#e6cb91] uppercase">
-                Save to Collection
-              </div>
-              {binders.length === 0 ? (
-                <div className="px-2.5 py-2 text-xs text-[#b9c6e0]">
-                  Create a collection in Settings → Saved first.
-                </div>
-              ) : (
-                <div className="mt-1 max-h-48 space-y-1 overflow-y-auto">
-                  {binders.map((b) => {
-                    const alreadyIn = b.artifactIds.includes(artifact.id);
-                    return (
-                      <div
-                        key={b.id}
-                        className="flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 hover:bg-white/8"
-                      >
-                        <button
-                          onClick={() => handleBank(b.id)}
-                          className="min-w-0 flex-1 truncate text-left text-xs text-[#f6f1e6]"
-                        >
-                          {b.title}
-                        </button>
-                        {wingSiblings.length > 1 && (
-                          <button
-                            onClick={() => {
-                              onBankWingToBinder(b.id, wingSiblings);
-                              setJustBankedId(b.id);
-                              setShowBinderMenu(false);
-                              setTimeout(() => setJustBankedId(null), 1600);
-                            }}
-                            className="shrink-0 rounded border border-[#e6cb91]/40 bg-[#e6cb91]/16 px-2 py-0.5 text-[10px] font-medium text-[#fff4d4] hover:bg-[#e6cb91]/28"
-                          >
-                            + All {wingSiblings.length}
-                          </button>
-                        )}
-                        {alreadyIn && (
-                          <span className="shrink-0 text-[10px] font-medium tracking-wider text-[#f0d494] uppercase">
-                            Saved
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
         </div>
       </div>
     </aside>

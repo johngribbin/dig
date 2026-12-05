@@ -15,6 +15,8 @@ import {
 interface HolographicCorridorProps {
   artifacts: Artifact[];
   selectedArtifactId: string | null;
+  activeModelId: string;
+  catalogVersion: number;
   targetZ: number;
   isExcavating: boolean;
   onSelectArtifact: (artifact: Artifact) => void;
@@ -212,25 +214,25 @@ function createCurvedPageGeometry(width = 1.28, height = 1.72): THREE.PlaneGeome
   return geo;
 }
 
-/** Custom GLSL Milky Way cosmic nebula backdrop shader for the central starry slit */
-function createMilkyWayBackdrop(): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(70, 220);
+/** Custom GLSL 360° Milky Way cosmic sky dome arching seamlessly above all bookcases */
+function createMilkyWaySkyDome(): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(280, 36, 24);
   const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
     depthWrite: false,
-    transparent: false,
     fog: false,
     uniforms: {
       uTime: { value: 0 },
     },
     vertexShader: `
-      varying vec2 vUv;
+      varying vec3 vDir;
       void main() {
-        vUv = uv;
+        vDir = normalize(position);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: `
-      varying vec2 vUv;
+      varying vec3 vDir;
       uniform float uTime;
 
       float hash(vec2 p) {
@@ -258,21 +260,26 @@ function createMilkyWayBackdrop(): THREE.Mesh {
       }
 
       void main() {
-        // Seamless deep midnight indigo night sky
-        vec3 base = vec3(0.016, 0.028, 0.082);
+        vec3 d = normalize(vDir);
+        // Deep midnight indigo zenith to subtle twilight-indigo horizon
+        float elev = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+        vec3 base = mix(vec3(0.018, 0.032, 0.095), vec3(0.008, 0.014, 0.048), smoothstep(0.45, 0.95, elev));
 
-        // Diagonal Milky Way dust column smoothly fading out toward upper & outer edges
-        float centerDist = abs((vUv.x - 0.5) * 4.2 + (vUv.y - 0.35) * 0.25);
-        float band = exp(-centerDist * centerDist * 4.0);
-        float verticalFade = smoothstep(0.04, 0.25, vUv.y) * smoothstep(0.95, 0.45, vUv.y);
-        float cloud = fbm(vec2(vUv.x * 6.0, vUv.y * 12.0 + uTime * 0.003));
-        float cloud2 = fbm(vec2(vUv.x * 12.0 - 2.0, vUv.y * 18.0));
+        // Sweeping Milky Way galactic band curving across the entire overhead sky & down the corridor axis
+        float bandCoord = d.x * 2.1 + d.y * 0.55;
+        float band = exp(-bandCoord * bandCoord * 2.6) * smoothstep(-0.08, 0.22, d.y + 0.12);
+        vec2 uv = vec2(atan(d.x, -d.z) * 1.8, d.y * 4.5);
+        float cloud = fbm(uv * 2.4 + vec2(0.0, uTime * 0.002));
+        float cloud2 = fbm(uv * 5.2 - vec2(1.7, 3.1));
 
-        vec3 nebulaCold = vec3(0.14, 0.22, 0.44);
-        vec3 nebulaWarm = vec3(0.28, 0.26, 0.36);
-        vec3 dust = mix(nebulaCold, nebulaWarm, cloud2) * band * verticalFade * smoothstep(0.32, 0.86, cloud) * 0.62;
+        vec3 nebulaCold = vec3(0.14, 0.23, 0.46);
+        vec3 nebulaWarm = vec3(0.28, 0.25, 0.36);
+        vec3 dust = mix(nebulaCold, nebulaWarm, cloud2) * band * smoothstep(0.30, 0.85, cloud) * 0.58;
 
-        vec3 col = base + dust;
+        // Subtle secondary cosmic haze above both left & right bookcase wings
+        float upperHaze = fbm(uv * 1.6 + vec2(4.2, 1.1)) * smoothstep(0.05, 0.65, d.y) * 0.08;
+        vec3 col = base + dust + vec3(0.10, 0.16, 0.34) * upperHaze;
+
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -383,6 +390,8 @@ function drawCatalogFolioCanvas(
 export function HolographicCorridor({
   artifacts,
   selectedArtifactId,
+  activeModelId,
+  catalogVersion,
   targetZ,
   isExcavating,
   onSelectArtifact,
@@ -395,6 +404,8 @@ export function HolographicCorridor({
 
   const targetZRef = useRef(targetZ);
   const selectedIdRef = useRef(selectedArtifactId);
+  const activeModelIdRef = useRef(activeModelId);
+  const repaintCatalogRef = useRef<(() => void) | null>(null);
   const isExcavatingRef = useRef(isExcavating);
   const onSelectRef = useRef(onSelectArtifact);
   const onOpenCatalogRef = useRef(onOpenCatalogEntry);
@@ -423,6 +434,11 @@ export function HolographicCorridor({
   useEffect(() => {
     selectedIdRef.current = selectedArtifactId;
   }, [selectedArtifactId]);
+
+  useEffect(() => {
+    activeModelIdRef.current = activeModelId;
+    repaintCatalogRef.current?.();
+  }, [activeModelId, catalogVersion]);
 
   useEffect(() => {
     isExcavatingRef.current = isExcavating;
@@ -839,98 +855,19 @@ export function HolographicCorridor({
     corridorShell.add(archRibMesh);
 
     // =========================================================================
-    // 2C. AMBIENT UPPER-GALLERY HOLOGRAPHIC MANUSCRIPTS (Infinite Depth Alive!)
+    // 2C. INFINITE SYMMETRICAL 3-AND-3 MULTI-STORY STREAM OF CLICKABLE FOLIOS
     // =========================================================================
-    const createAmbientGhostTex = (warm: boolean) => {
-      const c = document.createElement('canvas');
-      c.width = 160;
-      c.height = 220;
-      const g = c.getContext('2d')!;
-      const col = warm ? 'rgba(255, 232, 172, ' : 'rgba(168, 214, 255, ';
-      const grad = g.createLinearGradient(0, 0, 160, 220);
-      grad.addColorStop(0, `${col}0.24)`);
-      grad.addColorStop(0.5, `${col}0.07)`);
-      grad.addColorStop(1, `${col}0.18)`);
-      g.fillStyle = grad;
-      g.fillRect(6, 6, 148, 208);
-      g.strokeStyle = `${col}0.75)`;
-      g.lineWidth = 2;
-      g.strokeRect(7, 7, 146, 206);
-      // Fine glowing script lines
-      g.fillStyle = `${col}0.62)`;
-      for (let row = 0; row < 12; row++) {
-        const wLine = 65 + ((row * 37) % 52);
-        g.fillRect(20, 28 + row * 14, wLine, 2);
-      }
-      const t = new THREE.CanvasTexture(c);
-      t.colorSpace = THREE.SRGBColorSpace;
-      return t;
-    };
-
-    const ghostWarmTex = createAmbientGhostTex(true);
-    const ghostCoolTex = createAmbientGhostTex(false);
-    const ghostPageGeo = createCurvedPageGeometry(0.95, 1.3);
-    const ghostWarmMat = new THREE.MeshBasicMaterial({
-      map: ghostWarmTex,
-      transparent: true,
-      opacity: 0.72,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      toneMapped: false,
-    });
-    const ghostCoolMat = new THREE.MeshBasicMaterial({
-      map: ghostCoolTex,
-      transparent: true,
-      opacity: 0.68,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      toneMapped: false,
-    });
-
-    const ghostWarmCount = 20;
-    const ghostCoolCount = 20;
-    const ghostWarmMesh = new THREE.InstancedMesh(ghostPageGeo, ghostWarmMat, ghostWarmCount);
-    const ghostCoolMesh = new THREE.InstancedMesh(ghostPageGeo, ghostCoolMat, ghostCoolCount);
-
-    for (let i = 0; i < ghostWarmCount; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const z = 42 - i * 14.2 - 3.5;
-      const y = 5.6 + (i % 4) * 1.75;
-      dummy.position.set(side * 3.1, y, z);
-      dummy.rotation.set(0, side * -0.58, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      ghostWarmMesh.setMatrixAt(i, dummy.matrix);
-    }
-    for (let i = 0; i < ghostCoolCount; i++) {
-      const side = i % 2 === 0 ? 1 : -1;
-      const z = 36 - i * 14.2 - 7.0;
-      const y = 6.2 + ((i + 2) % 4) * 1.65;
-      dummy.position.set(side * 3.15, y, z);
-      dummy.rotation.set(0, side * -0.54, 0);
-      dummy.scale.set(0.94, 0.94, 0.94);
-      dummy.updateMatrix();
-      ghostCoolMesh.setMatrixAt(i, dummy.matrix);
-    }
-    ghostWarmMesh.instanceMatrix.needsUpdate = true;
-    ghostCoolMesh.instanceMatrix.needsUpdate = true;
-    corridorShell.add(ghostWarmMesh);
-    corridorShell.add(ghostCoolMesh);
-
-    // =========================================================================
-    // 2C-II. INFINITE FLOWING STREAM OF UNIQUE, CLICKABLE TITLED FOLIOS
-    // =========================================================================
-    // Rolling pool of 34 individually-textured curved folios that dynamically
-    // recycle ahead of the camera as you glide infinitely through the library.
-    const STREAM_POOL_SIZE = 34;
-    const STREAM_SLOT_SPACING = 5.4;
+    // 12 rolling Z-bays × 6 folios per bay (3 levels on left + 3 levels on right) = 72 folios.
+    const BAY_WINDOW_COUNT = 12;
+    const FOLIOS_PER_BAY = 6; // 3 left + 3 right, perfectly symmetrical
+    const STREAM_POOL_SIZE = BAY_WINDOW_COUNT * FOLIOS_PER_BAY;
+    const STREAM_BAY_SPACING = 7.4;
+    const LEVEL_HEIGHTS = [2.45, 6.15, 9.85];
     const catalogGroup = new THREE.Group();
     scene.add(catalogGroup);
 
-    const streamPageGeo = createCurvedPageGeometry(1.22, 1.64);
-    const streamHaloGeo = createCurvedPageGeometry(1.48, 1.94);
+    const streamPageGeo = createCurvedPageGeometry(1.18, 1.58);
+    const streamHaloGeo = createCurvedPageGeometry(1.42, 1.86);
 
     interface StreamSlotItem {
       group: THREE.Group;
@@ -947,18 +884,26 @@ export function HolographicCorridor({
 
     const streamPool: StreamSlotItem[] = [];
     const assignSlot = (item: StreamSlotItem, slotIndex: number) => {
-      const entry = infiniteCatalog.getEntryForSlot(slotIndex);
+      const entry = infiniteCatalog.getEntryForSlot(
+        activeModelIdRef.current,
+        slotIndex
+      );
       item.slotIndex = slotIndex;
       item.entry = entry;
 
-      const side = Math.abs(slotIndex) % 2 === 0 ? -1 : 1;
-      const worldZ = -slotIndex * STREAM_SLOT_SPACING;
-      const baseY = 2.05 + ((Math.abs(slotIndex) * 0.73) % 1.9);
-      const baseRotY = side === -1 ? 0.58 : -0.58;
+      // Exact symmetrical mapping: 6 folios per Z-bay -> 3 left (0,1,2) + 3 right (3,4,5)
+      const bayIdx = Math.floor(slotIndex / FOLIOS_PER_BAY);
+      const localIdx = ((slotIndex % FOLIOS_PER_BAY) + FOLIOS_PER_BAY) % FOLIOS_PER_BAY;
+      const side = localIdx < 3 ? -1 : 1;
+      const level = localIdx % 3;
+
+      const worldZ = -bayIdx * STREAM_BAY_SPACING;
+      const baseY = LEVEL_HEIGHTS[level];
+      const baseRotY = side === -1 ? 0.56 : -0.56;
 
       item.baseY = baseY;
       item.baseRotY = baseRotY;
-      item.group.position.set(side * 2.82, baseY, worldZ);
+      item.group.position.set(side * 2.86, baseY, worldZ);
       item.group.rotation.y = baseRotY;
 
       drawCatalogFolioCanvas(item.canvas, entry);
@@ -1008,7 +953,7 @@ export function HolographicCorridor({
       group.add(halo);
       catalogGroup.add(group);
 
-      const initialSlot = i - 2;
+      const initialSlot = i - FOLIOS_PER_BAY;
       const item: StreamSlotItem = {
         group,
         mesh,
@@ -1016,63 +961,36 @@ export function HolographicCorridor({
         canvas,
         texture,
         slotIndex: initialSlot,
-        entry: infiniteCatalog.getEntryForSlot(initialSlot),
-        baseY: 2.2,
-        baseRotY: 0.58,
-        phase: i * 0.85,
+        entry: infiniteCatalog.getEntryForSlot(
+          activeModelIdRef.current,
+          initialSlot
+        ),
+        baseY: 2.45,
+        baseRotY: 0.56,
+        phase: (i % FOLIOS_PER_BAY) * 0.75 + Math.floor(i / FOLIOS_PER_BAY) * 0.4,
       };
       assignSlot(item, initialSlot);
       streamPool.push(item);
     }
-    let lastWindowStart = -2;
+    let lastWindowStart = -FOLIOS_PER_BAY;
     let maxSlotRequested = 0;
 
-    // =========================================================================
-    // 2D. LIVE EXCAVATION PULSE SCANNER WAVE (Sweeps down stacks while probing)
-    // =========================================================================
-    const pulseGroup = new THREE.Group();
-    const pulseLineMat = new THREE.MeshBasicMaterial({
-      color: 0xffdf94,
-      transparent: true,
-      opacity: 0,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    const pulseFloorBar = new THREE.Mesh(
-      new THREE.PlaneGeometry(7.0, 0.22),
-      pulseLineMat
-    );
-    pulseFloorBar.rotation.x = -Math.PI / 2;
-    pulseFloorBar.position.y = 0.04;
-    pulseGroup.add(pulseFloorBar);
-
-    const pulseLeftBar = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.14, 14.5),
-      pulseLineMat
-    );
-    pulseLeftBar.rotation.y = Math.PI / 2;
-    pulseLeftBar.position.set(-3.45, 7.25, 0);
-    pulseGroup.add(pulseLeftBar);
-
-    const pulseRightBar = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.14, 14.5),
-      pulseLineMat
-    );
-    pulseRightBar.rotation.y = -Math.PI / 2;
-    pulseRightBar.position.set(3.45, 7.25, 0);
-    pulseGroup.add(pulseRightBar);
-    scene.add(pulseGroup);
+    // Allow instant full-corridor repaint whenever the user switches models or fresh titles arrive
+    repaintCatalogRef.current = () => {
+      maxSlotRequested = 0;
+      for (const item of streamPool) {
+        assignSlot(item, item.slotIndex);
+      }
+    };
 
     // =========================================================================
-    // 3. MILKY WAY COSMIC BACKDROP + FINE PINPOINT STARFIELD
+    // 3. FULL 360° MILKY WAY COSMIC SKY DOME + HEMISPHERE STARFIELD
     // =========================================================================
-    const milkyWay = createMilkyWayBackdrop();
-    milkyWay.position.set(0, 48, -280);
-    scene.add(milkyWay);
+    const skyDome = createMilkyWaySkyDome();
+    scene.add(skyDome);
 
     const starTex = createPinpointStarTexture();
-    const starCount = 2600;
+    const starCount = 3800;
     const starPositions = new Float32Array(starCount * 3);
     const starColors = new Float32Array(starCount * 3);
     const cGold = new THREE.Color('#ffebc2');
@@ -1080,10 +998,14 @@ export function HolographicCorridor({
     const cWhite = new THREE.Color('#ffffff');
 
     for (let i = 0; i < starCount; i++) {
-      // Keep stars strictly in the starry sky slit above/beyond the aisle — zero giant clutter in your face!
-      starPositions[i * 3] = (Math.random() - 0.5) * 14;
-      starPositions[i * 3 + 1] = 2.0 + Math.random() * 36;
-      starPositions[i * 3 + 2] = -55 - Math.random() * 220;
+      // Distribute pinpoint stars across the entire upper sky dome (above both left & right bookcases!)
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(Math.random() * 0.96); // upper hemisphere from horizon up to zenith
+      const radius = 235 + Math.random() * 35;
+
+      starPositions[i * 3] = Math.sin(phi) * Math.cos(theta) * radius;
+      starPositions[i * 3 + 1] = Math.cos(phi) * radius - 8;
+      starPositions[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * radius;
 
       const p = Math.random();
       const col = p < 0.3 ? cGold : p < 0.65 ? cBlue : cWhite;
@@ -1096,34 +1018,59 @@ export function HolographicCorridor({
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
     starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
     const starMat = new THREE.PointsMaterial({
-      size: 0.24,
+      size: 1.45,
       map: starTex,
       vertexColors: true,
       transparent: true,
       opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      fog: false,
     });
     const stars = new THREE.Points(starGeo, starMat);
-    corridorShell.add(stars);
+    scene.add(stars);
 
     // Group holding curved glowing holographic manuscript pages
     const folioGroup = new THREE.Group();
     scene.add(folioGroup);
     folioGroupRef.current = folioGroup;
 
-    // Input & Raycasting
+    // Input, Vertical Elevation Flight & Raycasting
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2(-99, -99);
     const mouseParallax = { x: 0, y: 0 };
     const keysPressed = new Set<string>();
     let hoveredId: string | null = null;
+    let targetY = 2.45;
+    let isDragging = false;
+    let dragMoved = false;
+    let dragStartY = 0;
+    let dragStartTargetY = 2.45;
 
     const handleWheel = (e: WheelEvent) => {
       if (e.target !== renderer.domElement) return;
       e.preventDefault();
-      // Truly infinite glide down or up the archive corridor!
-      targetZRef.current -= e.deltaY * 0.036;
+      // Hold Shift + Scroll to glide vertically up/down the library walls; normal scroll glides forward/back
+      if (e.shiftKey) {
+        targetY = THREE.MathUtils.clamp(targetY - e.deltaY * 0.014, 2.0, 11.4);
+      } else {
+        targetZRef.current -= e.deltaY * 0.036;
+      }
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.target !== renderer.domElement || e.button !== 0) return;
+      isDragging = true;
+      dragMoved = false;
+      dragStartY = e.clientY;
+      dragStartTargetY = targetY;
+      renderer.domElement.style.cursor = 'grabbing';
+    };
+
+    const handlePointerUp = () => {
+      if (!isDragging) return;
+      isDragging = false;
+      renderer.domElement.style.cursor = hoveredId ? 'pointer' : 'grab';
     };
 
     const handlePointerMove = (e: PointerEvent) => {
@@ -1132,10 +1079,21 @@ export function HolographicCorridor({
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       mouseParallax.x = pointer.x * 0.32;
       mouseParallax.y = pointer.y * 0.16;
+
+      if (isDragging) {
+        const dy = e.clientY - dragStartY;
+        if (Math.abs(dy) > 5) dragMoved = true;
+        // Dragging down pulls the walls down (lifts camera up toward upper stories)
+        targetY = THREE.MathUtils.clamp(
+          dragStartTargetY + dy * 0.028,
+          2.0,
+          11.4
+        );
+      }
     };
 
     const handleClick = (e: MouseEvent) => {
-      if (e.target !== renderer.domElement) return;
+      if (e.target !== renderer.domElement || dragMoved) return;
       raycaster.setFromCamera(pointer, camera);
 
       // 1. Check active session excavated folios first
@@ -1150,17 +1108,19 @@ export function HolographicCorridor({
         }
       }
 
-      // 2. Check the infinite flowing stream of unique titled catalog folios!
+      // 2. Check the infinite multi-story stream of unique titled catalog folios!
       if (!isExcavatingRef.current && onOpenCatalogRef.current) {
         const streamHits = raycaster.intersectObjects(
           streamPool.map((s) => s.mesh),
           false
         );
-        if (streamHits.length > 0 && streamHits[0].distance < 85) {
+        if (streamHits.length > 0 && streamHits[0].distance < 95) {
           const item = streamHits[0].object.userData.streamItem as
             | StreamSlotItem
             | undefined;
           if (item) {
+            // Smoothly float vertically up/down to the clicked volume's story!
+            targetY = THREE.MathUtils.clamp(item.baseY, 2.0, 11.4);
             onOpenCatalogRef.current(
               item.entry,
               Math.round(item.group.position.z)
@@ -1173,7 +1133,11 @@ export function HolographicCorridor({
     const handleKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (['ArrowUp', 'ArrowDown', 'w', 'W', 's', 'S', 'Shift'].includes(e.key)) {
+      if (
+        ['ArrowUp', 'ArrowDown', 'w', 'W', 's', 'S', 'e', 'E', 'q', 'Q', 'Shift'].includes(
+          e.key
+        )
+      ) {
         keysPressed.add(e.key.toLowerCase());
       }
     };
@@ -1194,6 +1158,8 @@ export function HolographicCorridor({
     };
 
     renderer.domElement.addEventListener('wheel', handleWheel, { passive: false });
+    renderer.domElement.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('pointerup', handlePointerUp);
     window.addEventListener('pointermove', handlePointerMove);
     renderer.domElement.addEventListener('click', handleClick);
     window.addEventListener('keydown', handleKeyDown);
@@ -1204,7 +1170,6 @@ export function HolographicCorridor({
     let lastFrameTime = 0;
     let lastReportedZ = camera.position.z;
     let prevCamZ = camera.position.z;
-    let pulseOffset = 0;
     const clock = new THREE.Clock();
 
     const animate = (now: number) => {
@@ -1224,12 +1189,24 @@ export function HolographicCorridor({
       if (keysPressed.has('s') || keysPressed.has('arrowdown')) {
         targetZRef.current += glideSpeed;
       }
+      if (keysPressed.has('e')) {
+        targetY = Math.min(11.4, targetY + 0.16);
+      }
+      if (keysPressed.has('q')) {
+        targetY = Math.max(2.0, targetY - 0.16);
+      }
 
       const desiredCamZ = targetZRef.current + 9.2;
       camera.position.z += (desiredCamZ - camera.position.z) * 0.068;
       camera.position.x += (mouseParallax.x - camera.position.x) * 0.05;
-      camera.position.y += (2.35 + mouseParallax.y - camera.position.y) * 0.05;
-      camera.lookAt(mouseParallax.x * 0.25, 2.55, camera.position.z - 26);
+      camera.position.y += (targetY + mouseParallax.y - camera.position.y) * 0.075;
+      camera.lookAt(mouseParallax.x * 0.25, camera.position.y + 0.15, camera.position.z - 26);
+
+      // Subtle warm gallery light breath while model is generating (no harsh laser line)
+      const desiredLight = isExcavatingRef.current
+        ? 9.5 + Math.sin(t * 4.0) * 3.5
+        : 8.5;
+      camWarmLight.intensity += (desiredLight - camWarmLight.intensity) * 0.1;
 
       // Dynamic cinema FOV boost proportional to glide speed
       const velocity = Math.abs(camera.position.z - prevCamZ);
@@ -1245,9 +1222,9 @@ export function HolographicCorridor({
       corridorShell.position.z =
         Math.round(camera.position.z / tileStride) * tileStride;
 
-      // Recycle the rolling pool of 34 unique titled folios smoothly ahead of the camera
-      const camSlot = Math.floor(-camera.position.z / STREAM_SLOT_SPACING);
-      const windowStart = camSlot - 3;
+      // Recycle the rolling pool of 12 symmetrical 3-and-3 bays (72 folios) smoothly ahead of the camera
+      const camBay = Math.floor(-camera.position.z / STREAM_BAY_SPACING);
+      const windowStart = (camBay - 1) * FOLIOS_PER_BAY;
       if (windowStart !== lastWindowStart) {
         lastWindowStart = windowStart;
         const windowEnd = windowStart + STREAM_POOL_SIZE - 1;
@@ -1270,28 +1247,20 @@ export function HolographicCorridor({
           nextSlot++;
         }
 
-        // Ask Qwen4 in the background to mint fresh obscure titles before the user reaches the catalog frontier!
+        // Ask the active model in the background to mint fresh obscure titles before the user reaches the catalog frontier!
         if (
-          windowEnd > infiniteCatalog.getSize() - 18 &&
+          windowEnd > infiniteCatalog.getSize(activeModelIdRef.current) - 30 &&
           windowEnd > maxSlotRequested
         ) {
-          maxSlotRequested = windowEnd + 10;
+          maxSlotRequested = windowEnd + 18;
           onNeedMoreRef.current?.();
         }
       }
 
-      // Animate Excavation Pulse Scanner Wave while probing model weights
-      if (isExcavatingRef.current) {
-        pulseOffset = (pulseOffset + 1.8) % 95;
-        pulseGroup.position.z = camera.position.z - 4 - pulseOffset;
-        pulseLineMat.opacity = Math.sin((pulseOffset / 95) * Math.PI) * 0.85;
-      } else if (pulseLineMat.opacity > 0.01) {
-        pulseLineMat.opacity *= 0.88;
-      }
-
-      // Keep Milky Way sky slit anchored far ahead of the camera
-      milkyWay.position.z = camera.position.z - 270;
-      (milkyWay.material as THREE.ShaderMaterial).uniforms.uTime.value = t;
+      // Keep full 360° Milky Way dome & hemisphere stars centered on camera (so sky spans seamlessly over both left & right bookcases at every height!)
+      skyDome.position.copy(camera.position);
+      stars.position.copy(camera.position);
+      (skyDome.material as THREE.ShaderMaterial).uniforms.uTime.value = t;
 
       if (Math.abs(camera.position.z - lastReportedZ) > 0.6) {
         lastReportedZ = camera.position.z;
@@ -1377,6 +1346,8 @@ export function HolographicCorridor({
     return () => {
       cancelAnimationFrame(rafId);
       renderer.domElement.removeEventListener('wheel', handleWheel);
+      renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointermove', handlePointerMove);
       renderer.domElement.removeEventListener('click', handleClick);
       window.removeEventListener('keydown', handleKeyDown);
@@ -1386,8 +1357,6 @@ export function HolographicCorridor({
       pmrem.dispose();
       frostedGrain.dispose();
       starTex.dispose();
-      ghostWarmTex.dispose();
-      ghostCoolTex.dispose();
       for (const item of streamPool) {
         item.texture.dispose();
         (item.mesh.material as THREE.Material).dispose();
