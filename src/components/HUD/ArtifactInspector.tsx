@@ -93,11 +93,8 @@ export function ArtifactInspector({
     return bars;
   })();
 
-  // Display clean topic title without repeating the tab suffix when tabs are visible
-  const displayTitle =
-    wingSiblings.length > 1 && artifact.wingTopic
-      ? artifact.wingTopic
-      : artifact.title;
+  // Display clean topic title consistently so header never jumps as sibling lenses finish
+  const displayTitle = artifact.wingTopic ?? artifact.title;
 
   return (
     <aside

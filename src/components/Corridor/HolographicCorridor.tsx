@@ -311,8 +311,8 @@ export function HolographicCorridor({
     const container = mountRef.current;
     if (!container) return;
 
-    const width = container.clientWidth;
-    const height = container.clientHeight;
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
     const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
     let isMobileViewport = width < 768;
     let isPortrait = width < height;
@@ -320,7 +320,7 @@ export function HolographicCorridor({
     const computeBaseFov = (w: number, h: number) => {
       const aspect = w / Math.max(1, h);
       return aspect < 1
-        ? THREE.MathUtils.clamp(48 / Math.pow(aspect, 0.48), 48, 72)
+        ? THREE.MathUtils.clamp(48 / Math.pow(aspect, 0.66), 48, 82)
         : 48;
     };
     let baseFov = computeBaseFov(width, height);
@@ -330,18 +330,21 @@ export function HolographicCorridor({
     scene.fog = new THREE.FogExp2('#060c20', 0.0085);
 
     const camera = new THREE.PerspectiveCamera(baseFov, width / height, 0.1, 340);
-    camera.position.set(0, 2.35, targetZRef.current + (isPortrait ? 13.4 : 12));
+    camera.position.set(0, 2.35, targetZRef.current + (isPortrait ? 13.8 : 12));
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isCoarsePointer,
+      antialias: true,
       powerPreference: 'high-performance',
     });
-    const maxPixelRatio = isCoarsePointer || isMobileViewport ? 1.5 : 2;
+    const maxPixelRatio = 2;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio));
-    renderer.setSize(width, height);
+    renderer.setSize(width, height, false);
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.touchAction = 'none';
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.96;
-    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
     // Real PBR Environment Map so antique brushed brass & frosted glass gleam naturally
@@ -1095,18 +1098,23 @@ export function HolographicCorridor({
 
     const handleResize = () => {
       if (!container) return;
-      const w = container.clientWidth;
-      const h = container.clientHeight;
+      const w = Math.max(1, container.clientWidth);
+      const h = Math.max(1, container.clientHeight);
       isMobileViewport = w < 768;
       isPortrait = w < h;
       baseFov = computeBaseFov(w, h);
       camera.fov = baseFov;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio));
+      renderer.setSize(w, h, false);
+      composer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio));
       composer.setSize(w, h);
       bloomPass.resolution.set(w, h);
     };
+
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(container);
 
     renderer.domElement.addEventListener('wheel', handleWheel, { passive: false });
     renderer.domElement.addEventListener('touchmove', handleTouchMove, { passive: false });
@@ -1118,6 +1126,7 @@ export function HolographicCorridor({
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('resize', handleResize);
+    window.visualViewport?.addEventListener('resize', handleResize);
 
     let rafId = 0;
     let lastFrameTime = 0;
@@ -1167,14 +1176,14 @@ export function HolographicCorridor({
         targetY = Math.max(2.0, targetY - 0.16);
       }
 
-      const camOffsetZ = isPortrait ? 10.6 : 9.2;
+      const camOffsetZ = isPortrait ? 10.8 : 9.2;
       const desiredCamZ = targetZRef.current + camOffsetZ;
       camera.position.z += (desiredCamZ - camera.position.z) * (lastPointerType === 'touch' ? 0.12 : 0.068);
       camera.position.x += (mouseParallax.x - camera.position.x) * 0.05;
       camera.position.y += (targetY + mouseParallax.y - camera.position.y) * 0.075;
       camera.lookAt(
         mouseParallax.x * 0.25,
-        camera.position.y + (isPortrait ? 0.32 : 0.15),
+        camera.position.y + (isPortrait ? 0.52 : 0.15),
         camera.position.z - 26
       );
 
@@ -1293,6 +1302,7 @@ export function HolographicCorridor({
 
     return () => {
       cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
       renderer.domElement.removeEventListener('wheel', handleWheel);
       renderer.domElement.removeEventListener('touchmove', handleTouchMove);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
@@ -1303,6 +1313,7 @@ export function HolographicCorridor({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('resize', handleResize);
+      window.visualViewport?.removeEventListener('resize', handleResize);
       envRT.dispose();
       pmrem.dispose();
       frostedGrain.dispose();

@@ -10,7 +10,9 @@
   html,
   body,
   #root {
+    width: 100%;
     height: 100%;
+    overflow: hidden;
     overscroll-behavior: none;
   }
 
@@ -22,6 +24,13 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  input[type='search']::-webkit-search-decoration,
+  input[type='search']::-webkit-search-cancel-button,
+  input[type='search']::-webkit-search-results-button,
+  input[type='search']::-webkit-search-results-decoration {
+    -webkit-appearance: none;
   }
 }
 

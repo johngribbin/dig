@@ -313,7 +313,8 @@ export function App() {
     const stratum = resolveStratumForQuery(cleanTopic);
     const adapter = getActiveAdapter();
     let completedCount = 0;
-    let firstArtifactId: string | null = null;
+    let openedChronicle = false;
+    let fallbackArtifactId: string | null = null;
 
     // Push breadcrumb immediately so user sees the path grow
     setTrail((prev) => [
@@ -376,9 +377,13 @@ export function App() {
 
           setArtifacts((prev) => [art, ...prev]);
 
-          // Open the first completed folio (preferring Core Chronicle) in the inspector
-          if (!firstArtifactId || lens.id === 'chronicle') {
-            firstArtifactId = art.id;
+          if (!fallbackArtifactId) {
+            fallbackArtifactId = art.id;
+          }
+
+          // Open Overview (chronicle) once so another faster lens never flashes and then swaps text
+          if (lens.id === 'chronicle') {
+            openedChronicle = true;
             setSelectedArtifactId(art.id);
             setTrail((prev) =>
               prev.map((stop) =>
@@ -390,6 +395,18 @@ export function App() {
           }
         })
       );
+
+      if (!openedChronicle && fallbackArtifactId) {
+        const chosenId = fallbackArtifactId;
+        setSelectedArtifactId(chosenId);
+        setTrail((prev) =>
+          prev.map((stop) =>
+            stop.wingId === wingId
+              ? { ...stop, leadArtifactId: chosenId }
+              : stop
+          )
+        );
+      }
     } catch (err) {
       setExcavationError(
         err instanceof Error
@@ -482,6 +499,9 @@ export function App() {
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!query.trim()) return;
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     void excavateWing(query);
   };
 
@@ -623,7 +643,7 @@ export function App() {
   const activeModel = models.find((m) => m.id === activeModelId) ?? models[0];
 
   return (
-    <div className="relative h-dvh w-screen overflow-hidden select-none">
+    <div className="fixed inset-0 overflow-hidden select-none">
       {/* 3D Infinite Holographic Classical Library Corridor */}
       <HolographicCorridor
         activeModelId={activeModelId}
@@ -640,43 +660,35 @@ export function App() {
 
       {/* Top HUD Bar */}
       <header className="pointer-events-none fixed left-3 right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 flex items-center justify-between gap-2 md:left-6 md:right-6 md:top-5 md:gap-3">
-        {/* Left balance spacer so search stays perfectly centered on desktop */}
-        <div className="hidden h-10 w-10 shrink-0 md:block" />
-
-        {/* Center Search & Wing Excavation Bar */}
-        <form
-          onSubmit={handleSearchSubmit}
-          className="glass-pill pointer-events-auto flex min-w-0 flex-1 max-w-xl items-center gap-2 rounded-xl px-3 py-1.5 md:px-3.5"
-        >
-          <SearchReticleIcon className="h-4 w-4 shrink-0 text-[#e6cb91]" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search"
-            className="min-w-0 flex-1 bg-transparent py-1 text-[16px] font-normal text-[#fffcf5] placeholder-[#b2c0de] focus:outline-none md:text-[13px]"
-          />
-
-          {query.trim().length > 0 && (
-            <button
-              type="submit"
-              disabled={isExcavating}
-              className="shrink-0 whitespace-nowrap rounded-lg border border-[#e6cb91]/50 bg-[#e6cb91]/20 px-3.5 py-1.5 text-[12px] font-medium text-[#fff8e6] transition hover:bg-[#e6cb91]/32 disabled:opacity-45"
-            >
-              {isExcavating ? 'Digging…' : 'Dig'}
-            </button>
-          )}
-
+        {/* Top-Left Random Discovery Dice Button (matches right settings button) */}
+        <div className="pointer-events-auto flex shrink-0 items-center">
           <button
             type="button"
             onClick={() => void handleWander()}
             disabled={isExcavating}
             title="Random discovery"
             aria-label="Random discovery"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#c9d4eb] transition hover:bg-white/10 hover:text-[#fff6df] disabled:opacity-45"
+            className="glass-pill flex h-10 w-10 items-center justify-center rounded-xl text-[#eef3fc] transition hover:border-[#e6cb91]/60 hover:text-[#fff8e6] disabled:opacity-45"
           >
-            <DieHairlineIcon className="h-4 w-4" />
+            <DieHairlineIcon className="h-5 w-5" />
           </button>
+        </div>
+
+        {/* Center Search Bar (Enter / mobile keyboard Search submits cleanly with no button) */}
+        <form
+          onSubmit={handleSearchSubmit}
+          className="glass-pill pointer-events-auto flex h-10 min-w-0 flex-1 max-w-xl items-center gap-2.5 overflow-hidden rounded-xl px-3.5"
+        >
+          <SearchReticleIcon className="h-4 w-4 shrink-0 text-[#e6cb91]" />
+          <input
+            type="search"
+            size={1}
+            enterKeyHint="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search"
+            className="w-0 min-w-0 flex-1 bg-transparent py-1 text-[16px] font-normal text-[#fffcf5] placeholder-[#b2c0de] focus:outline-none md:text-[13px]"
+          />
         </form>
 
         {/* Top-Right Minimal Settings Icon (Model dropdown + Bookmarks) */}
@@ -687,7 +699,7 @@ export function App() {
             title="Settings & Bookmarks"
             aria-label="Settings"
           >
-            <SettingsHairlineIcon className="h-4 w-4" />
+            <SettingsHairlineIcon className="h-[18px] w-[18px]" />
             <span
               className={`absolute right-2 top-2 h-1.5 w-1.5 rounded-full ${
                 activeModel?.ready ? 'bg-emerald-400' : 'bg-amber-400'
