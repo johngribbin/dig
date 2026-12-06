@@ -7,6 +7,13 @@
     --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
   }
 
+  html,
+  body,
+  #root {
+    height: 100%;
+    overscroll-behavior: none;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: #060a1c;
@@ -14,6 +21,7 @@
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
@@ -43,6 +51,19 @@
   box-shadow:
     0 24px 64px rgba(2, 6, 22, 0.55),
     inset 0 1px 0 rgba(255, 250, 238, 0.24);
+}
+
+@media (max-width: 767px) {
+  .glass-panel-mobile-full {
+    background: linear-gradient(
+      165deg,
+      rgba(16, 23, 45, 0.96) 0%,
+      rgba(7, 11, 26, 0.98) 100%
+    );
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
 }
 
 .glass-pill {

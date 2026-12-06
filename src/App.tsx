@@ -623,13 +623,14 @@ export function App() {
   const activeModel = models.find((m) => m.id === activeModelId) ?? models[0];
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden select-none">
+    <div className="relative h-dvh w-screen overflow-hidden select-none">
       {/* 3D Infinite Holographic Classical Library Corridor */}
       <HolographicCorridor
         activeModelId={activeModelId}
         catalogVersion={catalogVersion}
         targetZ={targetZ}
         isExcavating={isExcavating}
+        isFullscreenOverlayOpen={Boolean(selectedArtifact || isSettingsOpen)}
         onOpenCatalogEntry={handleOpenCatalogEntry}
         onNeedMoreTitles={handleNeedMoreTitles}
         onCameraZChange={(z) => {
@@ -638,14 +639,14 @@ export function App() {
       />
 
       {/* Top HUD Bar */}
-      <header className="pointer-events-none fixed left-6 right-6 top-5 z-20 flex items-center justify-between gap-3">
-        {/* Left balance spacer so search stays perfectly centered */}
-        <div className="h-10 w-10 shrink-0" />
+      <header className="pointer-events-none fixed left-3 right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 flex items-center justify-between gap-2 md:left-6 md:right-6 md:top-5 md:gap-3">
+        {/* Left balance spacer so search stays perfectly centered on desktop */}
+        <div className="hidden h-10 w-10 shrink-0 md:block" />
 
         {/* Center Search & Wing Excavation Bar */}
         <form
           onSubmit={handleSearchSubmit}
-          className="glass-pill pointer-events-auto flex min-w-0 flex-1 max-w-xl items-center gap-2 rounded-xl px-3.5 py-1.5"
+          className="glass-pill pointer-events-auto flex min-w-0 flex-1 max-w-xl items-center gap-2 rounded-xl px-3 py-1.5 md:px-3.5"
         >
           <SearchReticleIcon className="h-4 w-4 shrink-0 text-[#e6cb91]" />
           <input
@@ -653,7 +654,7 @@ export function App() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search"
-            className="min-w-0 flex-1 bg-transparent py-1 text-[13px] font-normal text-[#fffcf5] placeholder-[#b2c0de] focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent py-1 text-[16px] font-normal text-[#fffcf5] placeholder-[#b2c0de] focus:outline-none md:text-[13px]"
           />
 
           {query.trim().length > 0 && (
@@ -698,28 +699,28 @@ export function App() {
 
       {/* Transient Digging Progress Pill (only visible while Qwen4 is generating) */}
       {excavationProgress && (
-        <div className="pointer-events-none fixed left-1/2 top-[72px] z-20 -translate-x-1/2">
+        <div className="pointer-events-none fixed left-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+54px)] z-50 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 md:top-[72px] md:z-20">
           <div className="glass-pill flex items-center gap-2 rounded-full px-3.5 py-1 text-[11px] font-medium text-[#fff4d4]">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#f0d494]" />
-            <span>{excavationProgress}</span>
+            <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[#f0d494]" />
+            <span className="truncate">{excavationProgress}</span>
           </div>
         </div>
       )}
 
       {/* Error Toast */}
       {excavationError && (
-        <div className="glass-panel fixed left-1/2 top-28 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border-red-400/40 px-4 py-2 text-xs text-red-100">
+        <div className="glass-panel fixed left-1/2 top-24 z-50 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-3 rounded-xl border-red-400/40 px-4 py-2 text-xs text-red-100 md:top-28 md:z-40">
           <span>{excavationError}</span>
           <button
             onClick={() => setExcavationError(null)}
-            className="font-medium text-red-200 hover:text-white"
+            className="shrink-0 font-medium text-red-200 hover:text-white"
           >
             Dismiss
           </button>
         </div>
       )}
 
-      {/* Right Frosted-Glass Artifact Inspector */}
+      {/* Right Frosted-Glass Artifact Inspector (Full-screen on mobile) */}
       {selectedArtifact && (
         <ArtifactInspector
           artifact={selectedArtifact}
@@ -728,6 +729,7 @@ export function App() {
             bookmarkBinder?.artifactIds.includes(selectedArtifact.id)
           )}
           isExcavating={isExcavating}
+          hasAudio={voiceState.sentences.length > 0}
           previousTopic={previousTrailStop?.topic ?? null}
           onGoBack={handleGoBack}
           onClose={() => setSelectedArtifactId(null)}

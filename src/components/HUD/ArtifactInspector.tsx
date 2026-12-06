@@ -12,6 +12,7 @@ interface ArtifactInspectorProps {
   wingSiblings: Artifact[];
   isBookmarked: boolean;
   isExcavating: boolean;
+  hasAudio?: boolean;
   previousTopic?: string | null;
   onGoBack?: () => void;
   onClose: () => void;
@@ -54,6 +55,7 @@ export function ArtifactInspector({
   wingSiblings,
   isBookmarked,
   isExcavating,
+  hasAudio = false,
   previousTopic,
   onGoBack,
   onClose,
@@ -98,13 +100,19 @@ export function ArtifactInspector({
       : artifact.title;
 
   return (
-    <aside className="glass-panel fixed right-6 top-20 bottom-20 z-20 flex w-[416px] max-w-[calc(100vw-3rem)] flex-col rounded-2xl p-6 text-[#f4efe4] transition-all">
+    <aside
+      className={`glass-panel glass-panel-mobile-full fixed inset-0 z-40 flex h-dvh w-full flex-col px-5 pt-[max(1.1rem,env(safe-area-inset-top))] text-[#f4efe4] transition-all md:inset-auto md:right-6 md:top-20 md:bottom-20 md:z-20 md:h-auto md:w-[416px] md:max-w-[calc(100vw-3rem)] md:rounded-2xl md:p-6 ${
+        hasAudio
+          ? 'pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-6'
+          : 'pb-[max(1.1rem,env(safe-area-inset-bottom))] md:pb-6'
+      }`}
+    >
       {/* Clean Header */}
       {previousTopic && onGoBack && (
         <button
           type="button"
           onClick={onGoBack}
-          className="mb-2.5 inline-flex w-fit items-center gap-1.5 text-[11px] font-medium text-[#b9c6e0] transition hover:text-[#fff6df]"
+          className="mb-2.5 inline-flex w-fit items-center gap-1.5 py-0.5 text-[12px] font-medium text-[#b9c6e0] transition hover:text-[#fff6df] md:text-[11px]"
         >
           <span>←</span>
           <span className="max-w-[260px] truncate">{previousTopic}</span>
@@ -123,15 +131,16 @@ export function ArtifactInspector({
               {tierInfo.label}
             </span>
           </div>
-          <h2 className="font-serif-editorial text-[26px] font-medium leading-tight text-[#fffcf5]">
+          <h2 className="font-serif-editorial text-[24px] font-medium leading-tight text-[#fffcf5] md:text-[26px]">
             {displayTitle}
           </h2>
         </div>
 
         <button
           onClick={onClose}
-          className="rounded-lg p-1.5 text-[#c2cde3] transition hover:bg-white/10 hover:text-white"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/12 bg-white/6 text-[#d5dff2] transition hover:bg-white/12 hover:text-white md:h-auto md:w-auto md:rounded-lg md:border-0 md:bg-transparent md:p-1.5 md:text-[#c2cde3]"
           title="Close"
+          aria-label="Close"
         >
           <CloseHairlineIcon className="h-4 w-4" />
         </button>
@@ -146,7 +155,7 @@ export function ArtifactInspector({
               <button
                 key={sib.id}
                 onClick={() => onSelectSibling(sib)}
-                className={`truncate rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
+                className={`truncate rounded-lg px-2 py-2 text-[11px] font-medium transition md:py-1.5 ${
                   active
                     ? 'bg-[#e6cb91]/24 text-[#fff8e6] shadow-sm ring-1 ring-[#e6cb91]/45'
                     : 'text-[#b9c6e0] hover:bg-white/8 hover:text-white'
@@ -162,17 +171,18 @@ export function ArtifactInspector({
       {/* Distraction-Free Editorial Reading Body */}
       <div
         ref={bodyScrollRef}
-        className="mt-5 flex-1 overflow-y-auto pr-1"
+        className="mt-5 flex-1 select-text overflow-y-auto overscroll-contain pr-1"
       >
         {showXRay ? (
           <div>
-            <div className="font-serif-editorial text-[19.5px] leading-[1.68] text-[#fbf7ef]">
+            <div className="font-serif-editorial text-[19px] leading-[1.68] text-[#fbf7ef] md:text-[19.5px]">
               {artifact.tokens.map((tok, i) => (
                 <span
                   key={i}
                   onMouseEnter={() => setHoveredTok(tok)}
                   onMouseLeave={() => setHoveredTok(null)}
-                  className={`inline rounded-[2px] py-[1px] transition ${tokenHeatStyle(
+                  onClick={() => setHoveredTok(tok)}
+                  className={`inline cursor-pointer rounded-[2px] py-[1px] transition ${tokenHeatStyle(
                     tok.prob
                   )}`}
                 >
@@ -345,14 +355,14 @@ export function ArtifactInspector({
           <button
             onClick={() => onDigDeeper(artifact)}
             disabled={isExcavating}
-            className="flex items-center justify-center rounded-xl border border-[#e6cb91]/42 bg-[#e6cb91]/16 px-3 py-2 text-[12px] font-medium text-[#fff5db] transition hover:bg-[#e6cb91]/26 disabled:opacity-50"
+            className="flex min-h-[42px] items-center justify-center rounded-xl border border-[#e6cb91]/42 bg-[#e6cb91]/16 px-2.5 py-2 text-[12px] font-medium text-[#fff5db] transition hover:bg-[#e6cb91]/26 disabled:opacity-50 md:min-h-0 md:px-3"
           >
             {isExcavating ? 'Digging…' : 'Dig Deeper'}
           </button>
 
           <button
             onClick={() => onToggleBookmark(artifact)}
-            className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-[12px] font-medium transition ${
+            className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[12px] font-medium transition md:min-h-0 md:px-3 ${
               isBookmarked
                 ? 'border-[#e6cb91]/55 bg-[#e6cb91]/20 text-[#fff6df]'
                 : 'border-white/18 bg-white/8 text-[#f2f5fc] hover:bg-white/16'
@@ -360,13 +370,13 @@ export function ArtifactInspector({
           >
             {isBookmarked ? (
               <>
-                <CheckHairlineIcon className="h-3.5 w-3.5 text-[#f0d494]" />
-                Bookmarked
+                <CheckHairlineIcon className="h-3.5 w-3.5 shrink-0 text-[#f0d494]" />
+                <span className="truncate">Saved</span>
               </>
             ) : (
               <>
-                <FolioStackIcon className="h-3.5 w-3.5 text-[#e6cb91]" />
-                Bookmark
+                <FolioStackIcon className="h-3.5 w-3.5 shrink-0 text-[#e6cb91]" />
+                <span className="truncate">Bookmark</span>
               </>
             )}
           </button>
@@ -380,10 +390,10 @@ export function ArtifactInspector({
                   )
                 : onListen(artifact)
             }
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-[#a4d2ff]/35 bg-[#a4d2ff]/12 px-3 py-2 text-[12px] font-medium text-[#e0f1ff] transition hover:bg-[#a4d2ff]/22"
+            className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#a4d2ff]/35 bg-[#a4d2ff]/12 px-2.5 py-2 text-[12px] font-medium text-[#e0f1ff] transition hover:bg-[#a4d2ff]/22 md:min-h-0 md:px-3"
           >
-            <AudioWaveIcon className="h-3.5 w-3.5 text-[#a4d2ff]" />
-            Listen
+            <AudioWaveIcon className="h-3.5 w-3.5 shrink-0 text-[#a4d2ff]" />
+            <span>Listen</span>
           </button>
         </div>
       </div>

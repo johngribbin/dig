@@ -65,14 +65,14 @@ export function EngineModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-[#040714]/45 backdrop-blur-xs"
+      className="fixed inset-0 z-[60] flex justify-end bg-[#040714]/45 backdrop-blur-xs"
       onClick={() => {
         setDropdownOpen(false);
         onClose();
       }}
     >
       <aside
-        className="glass-panel m-5 flex w-[380px] max-w-[calc(100vw-2.5rem)] flex-col rounded-2xl p-6 text-[#f4efe4]"
+        className="glass-panel glass-panel-mobile-full m-0 flex h-dvh w-full flex-col px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] text-[#f4efe4] md:m-5 md:h-auto md:w-[380px] md:max-w-[calc(100vw-2.5rem)] md:rounded-2xl md:p-6"
         onClick={(e) => {
           e.stopPropagation();
           if (dropdownOpen) setDropdownOpen(false);
@@ -85,7 +85,7 @@ export function EngineModal({
           </h2>
           <button
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[#b4c2de] transition hover:bg-white/10 hover:text-white"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/12 bg-white/6 text-[#d5dff2] transition hover:bg-white/12 hover:text-white md:h-auto md:w-auto md:rounded-lg md:border-0 md:bg-transparent md:p-1.5 md:text-[#b4c2de]"
             aria-label="Close settings"
           >
             <CloseHairlineIcon className="h-4 w-4" />

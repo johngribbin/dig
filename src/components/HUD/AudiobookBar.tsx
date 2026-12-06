@@ -32,12 +32,12 @@ export function AudiobookBar({
   const currentSentence = voice.sentences[voice.currentIndex] ?? '';
 
   return (
-    <div className="glass-panel fixed bottom-5 left-1/2 z-30 flex w-[680px] max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-4 rounded-2xl px-4 py-3 text-[#f4efe4]">
-      <div className="flex items-center gap-1">
+    <div className="glass-panel fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex w-[680px] max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2.5 rounded-2xl px-3 py-2.5 text-[#f4efe4] md:bottom-5 md:max-w-[calc(100vw-2rem)] md:gap-4 md:px-4 md:py-3">
+      <div className="flex shrink-0 items-center gap-0.5 md:gap-1">
         <button
           onClick={onPrev}
           disabled={voice.currentIndex === 0}
-          className="rounded-lg p-1.5 text-[#c2cde3] hover:bg-white/10 hover:text-white disabled:opacity-30"
+          className="hidden rounded-lg p-1.5 text-[#c2cde3] hover:bg-white/10 hover:text-white disabled:opacity-30 sm:block"
           title="Previous sentence"
         >
           <SkipPrevIcon className="h-3.5 w-3.5" />
@@ -58,7 +58,7 @@ export function AudiobookBar({
         <button
           onClick={onNext}
           disabled={voice.currentIndex >= voice.sentences.length - 1}
-          className="rounded-lg p-1.5 text-[#c2cde3] hover:bg-white/10 hover:text-white disabled:opacity-30"
+          className="hidden rounded-lg p-1.5 text-[#c2cde3] hover:bg-white/10 hover:text-white disabled:opacity-30 sm:block"
           title="Next sentence"
         >
           <SkipNextIcon className="h-3.5 w-3.5" />
@@ -66,7 +66,7 @@ export function AudiobookBar({
 
         <button
           onClick={onStop}
-          className="rounded-lg p-1.5 text-[#9fb0d4] hover:bg-white/10 hover:text-white"
+          className="rounded-lg p-2 text-[#9fb0d4] hover:bg-white/10 hover:text-white md:p-1.5"
           title="Stop & dismiss"
         >
           <StopSquareIcon className="h-3.5 w-3.5" />
@@ -74,14 +74,14 @@ export function AudiobookBar({
       </div>
 
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 text-[10px] font-medium tracking-[0.14em] text-[#e6cb91] uppercase">
+        <div className="flex items-center gap-1.5 text-[10px] font-medium tracking-[0.14em] text-[#e6cb91] uppercase md:gap-2">
           <AudioWaveIcon className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">{voice.activeTitle}</span>
           <span className="tabular-nums-ui shrink-0 text-[#a5b4d4]">
             {voice.currentIndex + 1} / {voice.sentences.length}
           </span>
         </div>
-        <p className="font-serif-editorial mt-0.5 truncate text-[16px] text-[#fffcf5]">
+        <p className="font-serif-editorial mt-0.5 truncate text-[14px] text-[#fffcf5] md:text-[16px]">
           {currentSentence}
         </p>
       </div>
@@ -91,7 +91,7 @@ export function AudiobookBar({
           const idx = SPEEDS.indexOf(voice.speed);
           onSetSpeed(SPEEDS[(idx + 1) % SPEEDS.length]);
         }}
-        className="tabular-nums-ui shrink-0 rounded-lg border border-white/16 bg-white/8 px-2.5 py-1 text-[11px] font-medium text-[#f0d494] hover:bg-white/16"
+        className="tabular-nums-ui shrink-0 rounded-lg border border-white/16 bg-white/8 px-2 py-1 text-[11px] font-medium text-[#f0d494] hover:bg-white/16 md:px-2.5"
         title="Playback speed"
       >
         {voice.speed}×

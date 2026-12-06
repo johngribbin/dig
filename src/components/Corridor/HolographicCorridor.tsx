@@ -16,6 +16,7 @@ interface HolographicCorridorProps {
   catalogVersion: number;
   targetZ: number;
   isExcavating: boolean;
+  isFullscreenOverlayOpen?: boolean;
   onOpenCatalogEntry?: (entry: CatalogEntry, worldZ: number) => void;
   onNeedMoreTitles?: () => void;
   onCameraZChange?: (z: number) => void;
@@ -258,17 +259,24 @@ export function HolographicCorridor({
   catalogVersion,
   targetZ,
   isExcavating,
+  isFullscreenOverlayOpen = false,
   onOpenCatalogEntry,
   onNeedMoreTitles,
   onCameraZChange,
 }: HolographicCorridorProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [hoveredTitle, setHoveredTitle] = useState<string | null>(null);
+  const [showMobileHint, setShowMobileHint] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(pointer: coarse)').matches
+      : false
+  );
 
   const targetZRef = useRef(targetZ);
   const activeModelIdRef = useRef(activeModelId);
   const repaintCatalogRef = useRef<(() => void) | null>(null);
   const isExcavatingRef = useRef(isExcavating);
+  const isFullscreenOverlayOpenRef = useRef(isFullscreenOverlayOpen);
   const onOpenCatalogRef = useRef(onOpenCatalogEntry);
   const onNeedMoreRef = useRef(onNeedMoreTitles);
   const onCameraZRef = useRef(onCameraZChange);
@@ -287,6 +295,13 @@ export function HolographicCorridor({
   }, [isExcavating]);
 
   useEffect(() => {
+    isFullscreenOverlayOpenRef.current = isFullscreenOverlayOpen;
+    if (isFullscreenOverlayOpen) {
+      setShowMobileHint(false);
+    }
+  }, [isFullscreenOverlayOpen]);
+
+  useEffect(() => {
     onOpenCatalogRef.current = onOpenCatalogEntry;
     onNeedMoreRef.current = onNeedMoreTitles;
     onCameraZRef.current = onCameraZChange;
@@ -298,22 +313,35 @@ export function HolographicCorridor({
 
     const width = container.clientWidth;
     const height = container.clientHeight;
+    const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
+    let isMobileViewport = width < 768;
+    let isPortrait = width < height;
+
+    const computeBaseFov = (w: number, h: number) => {
+      const aspect = w / Math.max(1, h);
+      return aspect < 1
+        ? THREE.MathUtils.clamp(48 / Math.pow(aspect, 0.48), 48, 72)
+        : 48;
+    };
+    let baseFov = computeBaseFov(width, height);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#040817');
     scene.fog = new THREE.FogExp2('#060c20', 0.0085);
 
-    const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 340);
-    camera.position.set(0, 2.35, targetZRef.current + 12);
+    const camera = new THREE.PerspectiveCamera(baseFov, width / height, 0.1, 340);
+    camera.position.set(0, 2.35, targetZRef.current + (isPortrait ? 13.4 : 12));
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !isCoarsePointer,
       powerPreference: 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const maxPixelRatio = isCoarsePointer || isMobileViewport ? 1.5 : 2;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.96;
+    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
     // Real PBR Environment Map so antique brushed brass & frosted glass gleam naturally
@@ -363,10 +391,11 @@ export function HolographicCorridor({
 
     // REAL PLANAR MIRROR FLOOR (Reflector) + TINTED OBSIDIAN SHEEN + BRASS RAILS
     const mirrorGeo = new THREE.PlaneGeometry(16, 420);
+    const reflectorMaxRes = isCoarsePointer || isMobileViewport ? 512 : 1024;
     const reflector = new Reflector(mirrorGeo, {
       clipBias: 0.004,
-      textureWidth: Math.min(1024, width * window.devicePixelRatio),
-      textureHeight: Math.min(1024, height * window.devicePixelRatio),
+      textureWidth: Math.min(reflectorMaxRes, Math.round(width * Math.min(window.devicePixelRatio, maxPixelRatio))),
+      textureHeight: Math.min(reflectorMaxRes, Math.round(height * Math.min(window.devicePixelRatio, maxPixelRatio))),
       color: 0x4b5c87,
     });
     reflector.rotation.x = -Math.PI / 2;
@@ -871,18 +900,58 @@ export function HolographicCorridor({
     const stars = new THREE.Points(starGeo, starMat);
     scene.add(stars);
 
-    // Input, Vertical Elevation Flight & Raycasting
+    // Input, Vertical Elevation Flight, Touch Corridor Scrolling & Raycasting
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2(-99, -99);
+    const clickPointer = new THREE.Vector2();
     const tmpScale = new THREE.Vector3();
     const mouseParallax = { x: 0, y: 0 };
     const keysPressed = new Set<string>();
     let hoveredSlot: number | null = null;
     let targetY = 2.45;
     let isDragging = false;
+    let dragPointerType: string = 'mouse';
+    let activeTouchId: number | null = null;
     let dragMoved = false;
+    let dragStartX = 0;
     let dragStartY = 0;
     let dragStartTargetY = 2.45;
+    let lastTouchY = 0;
+    let lastTouchMoveTime = 0;
+    let lastTouchTapTime = 0;
+    let touchVelocityZ = 0;
+    let lastPointerType: string = isCoarsePointer ? 'touch' : 'mouse';
+
+    const openFolioAtClientPoint = (clientX: number, clientY: number) => {
+      if (isExcavatingRef.current || !onOpenCatalogRef.current) return;
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      clickPointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      clickPointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+      raycaster.setFromCamera(clickPointer, camera);
+      const streamHits = raycaster.intersectObjects(
+        streamPool.map((s) => s.mesh),
+        false
+      );
+      if (streamHits.length > 0 && streamHits[0].distance < 95) {
+        const item = streamHits[0].object.userData.streamItem as
+          | StreamSlotItem
+          | undefined;
+        if (item) {
+          setShowMobileHint(false);
+          touchVelocityZ = 0;
+          // On desktop, smoothly float vertically up/down to the clicked volume's story
+          if (lastPointerType !== 'touch') {
+            targetY = THREE.MathUtils.clamp(item.baseY, 2.0, 11.4);
+          }
+          onOpenCatalogRef.current(
+            item.entry,
+            Math.round(item.group.position.z)
+          );
+        }
+      }
+    };
 
     const handleWheel = (e: WheelEvent) => {
       if (e.target !== renderer.domElement) return;
@@ -895,22 +964,95 @@ export function HolographicCorridor({
       }
     };
 
-    const handlePointerDown = (e: PointerEvent) => {
-      if (e.target !== renderer.domElement || e.button !== 0) return;
-      isDragging = true;
-      dragMoved = false;
-      dragStartY = e.clientY;
-      dragStartTargetY = targetY;
-      renderer.domElement.style.cursor = 'grabbing';
+    const handleTouchMove = (e: TouchEvent) => {
+      // Prevent iOS Safari pull-to-refresh / rubber-band scroll while gliding through the corridor
+      if (e.target === renderer.domElement && e.touches.length === 1) {
+        e.preventDefault();
+      }
     };
 
-    const handlePointerUp = () => {
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.target !== renderer.domElement) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.pointerType === 'touch' && activeTouchId !== null) return;
+
+      lastPointerType = e.pointerType;
+      isDragging = true;
+      dragPointerType = e.pointerType;
+      dragMoved = false;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      dragStartTargetY = targetY;
+
+      if (e.pointerType === 'touch') {
+        activeTouchId = e.pointerId;
+        lastTouchY = e.clientY;
+        lastTouchMoveTime = performance.now();
+        touchVelocityZ = 0;
+      } else {
+        renderer.domElement.style.cursor = 'grabbing';
+      }
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' && e.pointerId !== activeTouchId) return;
       if (!isDragging) return;
+
+      const wasTouch = dragPointerType === 'touch';
+      const wasTap = !dragMoved && e.type === 'pointerup';
+
+      if (wasTouch) {
+        activeTouchId = null;
+        // If finger paused before lifting, stop cleanly instead of coasting
+        if (performance.now() - lastTouchMoveTime > 90) {
+          touchVelocityZ = 0;
+        }
+      } else {
+        renderer.domElement.style.cursor = hoveredSlot !== null ? 'pointer' : 'grab';
+      }
       isDragging = false;
-      renderer.domElement.style.cursor = hoveredSlot !== null ? 'pointer' : 'grab';
+
+      // Handle touch taps directly on pointerup so iOS Safari touchmove preventDefault never swallows taps
+      if (wasTouch && wasTap) {
+        lastTouchTapTime = performance.now();
+        openFolioAtClientPoint(e.clientX, e.clientY);
+      }
     };
 
     const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        if (!isDragging || e.pointerId !== activeTouchId) return;
+        const now = performance.now();
+        const totalDist = Math.hypot(
+          e.clientX - dragStartX,
+          e.clientY - dragStartY
+        );
+        if (!dragMoved && totalDist <= 10) {
+          return;
+        }
+        if (!dragMoved) {
+          dragMoved = true;
+          setShowMobileHint(false);
+          lastTouchY = e.clientY;
+          lastTouchMoveTime = now;
+          return;
+        }
+
+        const dy = e.clientY - lastTouchY;
+        // Swiping finger UP (dy < 0, standard scroll-down) glides deeper into the library (-Z)
+        const deltaZ = dy * 0.052;
+        targetZRef.current += deltaZ;
+
+        const dtSec = Math.max(0.008, (now - lastTouchMoveTime) / 1000);
+        const instVel = THREE.MathUtils.clamp(deltaZ / dtSec, -65, 65);
+        touchVelocityZ = touchVelocityZ * 0.45 + instVel * 0.55;
+
+        lastTouchY = e.clientY;
+        lastTouchMoveTime = now;
+        return;
+      }
+
+      lastPointerType = e.pointerType;
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -931,26 +1073,8 @@ export function HolographicCorridor({
 
     const handleClick = (e: MouseEvent) => {
       if (e.target !== renderer.domElement || dragMoved) return;
-      if (isExcavatingRef.current || !onOpenCatalogRef.current) return;
-
-      raycaster.setFromCamera(pointer, camera);
-      const streamHits = raycaster.intersectObjects(
-        streamPool.map((s) => s.mesh),
-        false
-      );
-      if (streamHits.length > 0 && streamHits[0].distance < 95) {
-        const item = streamHits[0].object.userData.streamItem as
-          | StreamSlotItem
-          | undefined;
-        if (item) {
-          // Smoothly float vertically up/down to the clicked volume's story
-          targetY = THREE.MathUtils.clamp(item.baseY, 2.0, 11.4);
-          onOpenCatalogRef.current(
-            item.entry,
-            Math.round(item.group.position.z)
-          );
-        }
-      }
+      if (performance.now() - lastTouchTapTime < 500) return;
+      openFolioAtClientPoint(e.clientX, e.clientY);
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -973,6 +1097,10 @@ export function HolographicCorridor({
       if (!container) return;
       const w = container.clientWidth;
       const h = container.clientHeight;
+      isMobileViewport = w < 768;
+      isPortrait = w < h;
+      baseFov = computeBaseFov(w, h);
+      camera.fov = baseFov;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -981,8 +1109,10 @@ export function HolographicCorridor({
     };
 
     renderer.domElement.addEventListener('wheel', handleWheel, { passive: false });
+    renderer.domElement.addEventListener('touchmove', handleTouchMove, { passive: false });
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
     window.addEventListener('pointermove', handlePointerMove);
     renderer.domElement.addEventListener('click', handleClick);
     window.addEventListener('keydown', handleKeyDown);
@@ -991,6 +1121,7 @@ export function HolographicCorridor({
 
     let rafId = 0;
     let lastFrameTime = 0;
+    let prevNow = performance.now();
     let lastReportedZ = camera.position.z;
     let prevCamZ = camera.position.z;
     const clock = new THREE.Clock();
@@ -998,12 +1129,29 @@ export function HolographicCorridor({
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
 
+      const dt = Math.min(Math.max((now - prevNow) / 1000, 0.001), 0.05);
+      prevNow = now;
+
+      // Pause heavy 3D rendering while full-screen mobile overlay covers the canvas
+      if (isFullscreenOverlayOpenRef.current && isMobileViewport) {
+        return;
+      }
+
       if (isExcavatingRef.current && now - lastFrameTime < 44) {
         return;
       }
       lastFrameTime = now;
 
       const t = clock.getElapsedTime();
+
+      // Smooth touch momentum glide after finger release
+      if (!isDragging && Math.abs(touchVelocityZ) > 0.05) {
+        targetZRef.current += touchVelocityZ * dt;
+        touchVelocityZ *= Math.pow(0.045, dt);
+        if (Math.abs(touchVelocityZ) <= 0.05) {
+          touchVelocityZ = 0;
+        }
+      }
 
       const glideSpeed = keysPressed.has('shift') ? 1.85 : 0.72;
       if (keysPressed.has('w') || keysPressed.has('arrowup')) {
@@ -1019,11 +1167,16 @@ export function HolographicCorridor({
         targetY = Math.max(2.0, targetY - 0.16);
       }
 
-      const desiredCamZ = targetZRef.current + 9.2;
-      camera.position.z += (desiredCamZ - camera.position.z) * 0.068;
+      const camOffsetZ = isPortrait ? 10.6 : 9.2;
+      const desiredCamZ = targetZRef.current + camOffsetZ;
+      camera.position.z += (desiredCamZ - camera.position.z) * (lastPointerType === 'touch' ? 0.12 : 0.068);
       camera.position.x += (mouseParallax.x - camera.position.x) * 0.05;
       camera.position.y += (targetY + mouseParallax.y - camera.position.y) * 0.075;
-      camera.lookAt(mouseParallax.x * 0.25, camera.position.y + 0.15, camera.position.z - 26);
+      camera.lookAt(
+        mouseParallax.x * 0.25,
+        camera.position.y + (isPortrait ? 0.32 : 0.15),
+        camera.position.z - 26
+      );
 
       // Subtle warm gallery light breath while model is generating (no harsh laser line)
       const desiredLight = isExcavatingRef.current
@@ -1034,7 +1187,11 @@ export function HolographicCorridor({
       // Dynamic cinema FOV boost proportional to glide speed
       const velocity = Math.abs(camera.position.z - prevCamZ);
       prevCamZ = camera.position.z;
-      const desiredFov = THREE.MathUtils.clamp(48 + velocity * 3.8, 48, 56);
+      const desiredFov = THREE.MathUtils.clamp(
+        baseFov + velocity * 3.8,
+        baseFov,
+        baseFov + 8
+      );
       if (Math.abs(camera.fov - desiredFov) > 0.05) {
         camera.fov += (desiredFov - camera.fov) * 0.1;
         camera.updateProjectionMatrix();
@@ -1087,25 +1244,31 @@ export function HolographicCorridor({
 
       if (Math.abs(camera.position.z - lastReportedZ) > 0.6) {
         lastReportedZ = camera.position.z;
-        onCameraZRef.current?.(camera.position.z - 9.2);
+        onCameraZRef.current?.(camera.position.z - camOffsetZ);
       }
 
-      raycaster.setFromCamera(pointer, camera);
-      const streamHits = raycaster.intersectObjects(
-        streamPool.map((s) => s.mesh),
-        false
-      );
-      const hitItem =
-        streamHits.length > 0 && streamHits[0].distance < 75
-          ? (streamHits[0].object.userData.streamItem as StreamSlotItem)
-          : null;
-      const nextSlot = hitItem ? hitItem.slotIndex : null;
-      if (nextSlot !== hoveredSlot) {
-        hoveredSlot = nextSlot;
-        renderer.domElement.style.cursor = hitItem ? 'pointer' : 'grab';
-        setHoveredTitle(
-          hitItem ? `${hitItem.entry.title} · ${hitItem.entry.domain}` : null
+      // Hover raycasting only on fine mouse pointers (prevents stuck hover pills on mobile touch)
+      if (lastPointerType !== 'touch') {
+        raycaster.setFromCamera(pointer, camera);
+        const streamHits = raycaster.intersectObjects(
+          streamPool.map((s) => s.mesh),
+          false
         );
+        const hitItem =
+          streamHits.length > 0 && streamHits[0].distance < 75
+            ? (streamHits[0].object.userData.streamItem as StreamSlotItem)
+            : null;
+        const nextSlot = hitItem ? hitItem.slotIndex : null;
+        if (nextSlot !== hoveredSlot) {
+          hoveredSlot = nextSlot;
+          renderer.domElement.style.cursor = hitItem ? 'pointer' : 'grab';
+          setHoveredTitle(
+            hitItem ? `${hitItem.entry.title} · ${hitItem.entry.domain}` : null
+          );
+        }
+      } else if (hoveredSlot !== null) {
+        hoveredSlot = null;
+        setHoveredTitle(null);
       }
 
       // Levitate & highlight infinite stream folios
@@ -1131,8 +1294,10 @@ export function HolographicCorridor({
     return () => {
       cancelAnimationFrame(rafId);
       renderer.domElement.removeEventListener('wheel', handleWheel);
+      renderer.domElement.removeEventListener('touchmove', handleTouchMove);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
       window.removeEventListener('pointermove', handlePointerMove);
       renderer.domElement.removeEventListener('click', handleClick);
       window.removeEventListener('keydown', handleKeyDown);
@@ -1158,11 +1323,16 @@ export function HolographicCorridor({
   }, []);
 
   return (
-    <div className="fixed inset-0 z-0">
-      <div ref={mountRef} className="w-full h-full" />
+    <div className="fixed inset-0 z-0 touch-none">
+      <div ref={mountRef} className="h-full w-full touch-none" />
       {hoveredTitle && (
-        <div className="glass-pill pointer-events-none fixed bottom-20 left-1/2 -translate-x-1/2 rounded-full px-4 py-1.5 text-xs font-medium tracking-wide text-[#fff6df]">
+        <div className="glass-pill pointer-events-none fixed bottom-20 left-1/2 hidden -translate-x-1/2 rounded-full px-4 py-1.5 text-xs font-medium tracking-wide text-[#fff6df] md:block">
           {hoveredTitle} · Click to Inspect
+        </div>
+      )}
+      {showMobileHint && !isFullscreenOverlayOpen && (
+        <div className="glass-pill pointer-events-none fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-4 py-1.5 text-[11px] font-medium tracking-wide text-[#fff6df]/90 md:hidden">
+          Swipe to explore · Tap a folio to open
         </div>
       )}
     </div>
